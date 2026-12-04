@@ -15,3 +15,4 @@ export * from "./search.ts";
 export * from "./messages.ts";
 export * from "./market-sql.ts";
 export * from "./market.ts";
+export * from "./embedding-text.ts";
