@@ -20,3 +20,4 @@ export * from "./embedder.ts";
 export * from "./vectors.ts";
 export * from "./embed-run.ts";
 export * from "./wishes-text.ts";
+export * from "./rank.ts";
