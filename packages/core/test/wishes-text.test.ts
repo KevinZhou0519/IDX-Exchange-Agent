@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import { sensitiveRequest, splitNegations } from "../src/index.ts";
+
+describe("splitNegations", () => {
+  it("keeps what to match and sets aside what the user wants to avoid", () => {
+    expect(splitNegations("craftsman with mountain views, no HOA and not near the freeway")).toEqual({
+      positive: "craftsman with mountain views",
+      negative: ["no HOA", "not near the freeway"],
+    });
+  });
+
+  it("handles 'without', 'but' and contractions", () => {
+    expect(splitNegations("open kitchen but without stairs; big yard. Don't want a fixer")).toEqual({
+      positive: "open kitchen, big yard",
+      negative: ["without stairs", "Don't want a fixer"],
+    });
+  });
+
+  it("counts 'nothing fancy' as a negative", () => {
+    expect(splitNegations("nothing fancy").positive).toBe("");
+  });
+
+  it("does not trip on words that only contain a negation", () => {
+    for (const text of ["notable architecture", "North Park bungalow", "snow-capped views", "knotty pine", "Nobel street"]) {
+      expect(splitNegations(text)).toEqual({ positive: text, negative: [] });
+    }
+  });
+
+  it("gives an empty positive for blank text", () => {
+    expect(splitNegations("  ")).toEqual({ positive: "", negative: [] });
+  });
+});
+
+describe("sensitiveRequest", () => {
+  it.each([
+    ["family-friendly area", "who_lives"],
+    ["great for families", "who_lives"],
+    ["a white neighborhood", "who_lives"],
+    ["mostly Asian community", "who_lives"],
+    ["what kind of people live there", "who_lives"],
+    ["diverse neighborhood", "who_lives"],
+    ["safe neighborhood", "safety"],
+    ["low crime", "safety"],
+    ["near a church", "religion"],
+    ["Christian community", "religion"],
+    ["no section 8", "income_source"],
+  ])("%s → %s", (text, topic) => {
+    expect(sensitiveRequest(text)).toBe(topic);
+  });
+
+  it.each([
+    "family room with fireplace",
+    "safe room and security system",
+    "white kitchen with black granite",
+    "Temple City bungalow",
+    "Indian Wells golf views",
+    "on Church Street",
+    "kids' bedroom with built-ins",
+    "quiet cul-de-sac",
+    "Spanish revival with character",
+    "gated, secure community",
+    "diverse dining nearby",
+  ])("no hit: %s", (text) => {
+    expect(sensitiveRequest(text)).toBeNull();
+  });
+});

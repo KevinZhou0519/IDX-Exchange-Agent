@@ -19,3 +19,4 @@ export * from "./embedding-text.ts";
 export * from "./embedder.ts";
 export * from "./vectors.ts";
 export * from "./embed-run.ts";
+export * from "./wishes-text.ts";
