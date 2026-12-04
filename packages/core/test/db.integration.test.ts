@@ -12,6 +12,9 @@ import {
   createDb,
   dbAvailable,
   embeddingSource,
+  candidateIds,
+  keywordRanking,
+  listingsByIds,
   listingText,
   type EmbedListingRow,
   activeByType,
@@ -222,5 +225,37 @@ describe.skipIf(!available)("embedding source on the real data", () => {
     expect(rows).toHaveLength(Number(total));
     const withText = rows.filter((row) => listingText(row, "full") !== null).length;
     expect(withText / rows.length).toBeGreaterThan(0.9);
+  });
+});
+
+describe.skipIf(!available)("semantic search queries on the real data", () => {
+  const pasadena: ResolvedFilters = {
+    cities: [{ values: ["Pasadena"], input: "Pasadena", match: "exact", activeListings: 1 }],
+    sources: {},
+  };
+
+  it("candidate IDs match the listing count for the same filters", async () => {
+    const ids = await db.query<{ listing_id: string }>(candidateIds(pasadena)!);
+    const [{ total }] = await db.query<{ total: number }>(countListings(pasadena));
+    expect(ids).toHaveLength(Number(total));
+  });
+
+  it("keyword ranking uses the remarks index, stays in the city and is best first", async () => {
+    const started = performance.now();
+    const ranked = await db.query<{ listing_id: string; score: number }>(keywordRanking(pasadena, "craftsman character", 20));
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(ranked.length).toBeGreaterThan(0);
+    const scores = ranked.map((r) => Number(r.score));
+    expect(scores).toEqual([...scores].sort((a, b) => b - a));
+    const rows = await db.query<ListingRow & { L_ListingID: string }>(listingsByIds(ranked.map((r) => r.listing_id)));
+    expect(new Set(rows.map((r) => r.L_City))).toEqual(new Set(["Pasadena"]));
+    expect(new Set(rows.map((r) => r.L_ListingID))).toEqual(new Set(ranked.map((r) => r.listing_id)));
+  });
+
+  it("keyword ranking with no filters searches everything quickly", async () => {
+    const started = performance.now();
+    const ranked = await db.query<{ listing_id: string }>(keywordRanking({ sources: {} }, "ocean view", 50));
+    expect(ranked).toHaveLength(50);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
