@@ -18,3 +18,4 @@ export * from "./market.ts";
 export * from "./embedding-text.ts";
 export * from "./embedder.ts";
 export * from "./vectors.ts";
+export * from "./embed-run.ts";

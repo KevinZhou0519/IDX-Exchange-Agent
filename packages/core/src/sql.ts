@@ -84,6 +84,14 @@ export function listingsPage(f: ResolvedFilters, page: number): Sql {
   };
 }
 
+/** Every listing's text columns for embedding (the same rows `listingWhere` searches). */
+export function embeddingSource(): Sql {
+  return {
+    sql: "SELECT L_ListingID, L_Type_, L_City, L_Keyword2, LM_Dec_3, LM_Int2_3, YearBuilt, L_Remarks FROM rets_property ORDER BY id",
+    params: [],
+  };
+}
+
 /** Match counts grouped by one facet, as rows of { value, total }. */
 export function facetCounts(f: ResolvedFilters, facet: "city" | "type" | "beds"): Sql {
   const where = listingWhere(f);

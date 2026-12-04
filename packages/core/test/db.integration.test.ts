@@ -11,6 +11,9 @@ import {
   planNext,
   createDb,
   dbAvailable,
+  embeddingSource,
+  listingText,
+  type EmbedListingRow,
   activeByType,
   citySales,
   dataWindow,
@@ -209,5 +212,15 @@ describe.skipIf(!available)("market report on the real data", () => {
     expect(report.byMonth.length).toBeGreaterThan(1);
     expect(report.change).not.toBeNull();
     expect(report.supply.monthsOfSupply).toBeGreaterThan(0);
+  });
+});
+
+describe.skipIf(!available)("embedding source on the real data", () => {
+  it("reads every listing once, and most have text to embed", async () => {
+    const rows = await db.query<EmbedListingRow>(embeddingSource());
+    const [{ total }] = await db.query<{ total: number }>({ sql: "SELECT COUNT(*) AS total FROM rets_property", params: [] });
+    expect(rows).toHaveLength(Number(total));
+    const withText = rows.filter((row) => listingText(row, "full") !== null).length;
+    expect(withText / rows.length).toBeGreaterThan(0.9);
   });
 });
