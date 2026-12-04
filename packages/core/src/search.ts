@@ -28,15 +28,17 @@ async function pageText(deps: SearchDeps, filters: ResolvedFilters, page: number
 }
 
 /**
+ * Checks the update, merges it into the chat's saved search and saves it,
+ * without deciding what to do next. Shared by the filter and semantic searches.
  * `realText` is the user's actual message when the plugin captured it; quotes
  * are then checked against it instead of the model's copy in `input.text`.
  */
-export async function updateSearch(
-  deps: SearchDeps,
+export function saveUpdate(
+  deps: Pick<SearchDeps, "store" | "vocab">,
   sessionKey: string,
   input: Extraction,
   realText?: string,
-): Promise<UpdateResult> {
+): UpdateResult {
   const invalid = validateExtraction(input);
   if (invalid.length) {
     // Misnamed or malformed fields: change nothing, so the retry starts clean.
@@ -49,8 +51,18 @@ export async function updateSearch(
   // resolved.filters holds only the fields that passed their checks.
   const saved = applyUpdate(deps.store.get(sessionKey)?.filters, resolved.filters, input.remove ?? [], input.reset ?? false);
   deps.store.save(sessionKey, saved);
-  const result: UpdateResult = { ...resolved, saved, summary: summarize(saved) };
-  if (resolved.outcome === "ok" || resolved.outcome === "needs_confirmation") {
+  return { ...resolved, saved, summary: summarize(saved) };
+}
+
+export async function updateSearch(
+  deps: SearchDeps,
+  sessionKey: string,
+  input: Extraction,
+  realText?: string,
+): Promise<UpdateResult> {
+  const result = saveUpdate(deps, sessionKey, input, realText);
+  const { outcome, saved } = result;
+  if (outcome === "ok" || outcome === "needs_confirmation") {
     result.next = await planNext(saved, deps.counter);
     if (result.next.action === "show") result.text = await pageText(deps, saved, 1, result.next.total);
   }
