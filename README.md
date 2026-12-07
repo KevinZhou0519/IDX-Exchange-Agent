@@ -15,8 +15,8 @@ WhatsApp; the agent answers from California MLS data: active listings
 | 3 | MySQL integration (parameterized queries, pagination) | Done |
 | 4 | Multi-turn conversational search | Done |
 | 5 | Market statistics from sold comps | Done |
-| 6 | Embeddings and semantic search | Next |
-| 7 | Recommendation engine | |
+| 6 | Embeddings and semantic search | Done |
+| 7 | Recommendation engine | Next |
 | 8 | RAG over MLS field definitions | |
 | 9 | Multi-agent orchestration | |
 | 10 | WhatsApp communication layer | |
@@ -35,6 +35,13 @@ WhatsApp → OpenClaw Gateway → agent (Gemini) → update_search
    → report computed in code (medians, by type / ZIP / month, April→August change, supply)
    → the market-stats skill picks the numbers that answer the question and explains them;
      who-lives-there, safety, personal and system questions are declined
+
+"A charming craftsman with original woodwork in Pasadena" → mls_semantic_search
+   → saves the filters (Pasadena) like update_search → embeds "charming craftsman
+     with original woodwork" (Gemini) → ranks the homes inside the filters by how
+     close their descriptions are, in memory → merges in keyword hits from the same
+     nearest 50 → drops near-copies → 5 cards, each with a "Why it matched" quote
+     copied from its remarks; nothing close enough → says so
 ```
 
 ## Running it locally
@@ -59,13 +66,22 @@ Prerequisites: Node 24.16+, pnpm (via corepack), MySQL 8.4, Python 3.12.
    ```bash
    corepack pnpm setup:db
    ```
-4. Copy `.env.example` to `.env` and fill in your keys.
-5. Start the Gateway and open the dashboard:
+4. Copy `.env.example` to `.env` and fill in your keys. The gateway reads
+   `~/.openclaw/.env`, so put `GEMINI_API_KEY` there too (search by
+   description needs it to embed each request).
+5. Build the listing vectors (Week 6; about 11 minutes and $3 for every active
+   listing; re-runs only embed new or changed listings). Add `--dry-run` first
+   to see the count and cost without sending anything:
+   ```bash
+   GEMINI_API_KEY=... corepack pnpm embed
+   ```
+   They are stored in `~/.openclaw/idx-agent/embeddings.sqlite`, never in the repo.
+6. Start the Gateway and open the dashboard:
    ```bash
    corepack pnpm openclaw gateway
    corepack pnpm openclaw dashboard
    ```
-6. Link WhatsApp: `corepack pnpm openclaw channels login --channel whatsapp`
+7. Link WhatsApp: `corepack pnpm openclaw channels login --channel whatsapp`
 
 ## Data
 
@@ -79,22 +95,31 @@ dumps and the `data/` folder.
 packages/
   core/                    pure logic, no OpenClaw: filter format and checks, dataset
                            matching, SQL builders, property cards, narrowing planner,
-                           saved searches (SQLite), the search service, market reports
+                           saved searches (SQLite), the search service, market reports,
+                           listing text for embeddings, the Gemini embedder, the
+                           vector store and the search by description
   openclaw-plugin/         OpenClaw adapter: update_search, show_listings,
-                           show_sold_comps and market_report tools + the
-                           property-search and market-stats skills
+                           show_sold_comps, market_report and mls_semantic_search
+                           tools + the property-search, market-stats and
+                           semantic-search skills
 fixtures/
   queries.json             single-message test queries (simulated and real-agent)
   conversations.json       scripted multi-turn conversations for the real agent
   market-conversations.json  market and sensitive-question conversations for the real agent
+  semantic-queries.json    descriptions for tuning the search by description
+  semantic-conversations.json  search-by-description conversations for the real agent
 scripts/
   setup-db.ts              read-only MySQL user + sold-comps index
   build-vocab.ts           export cities and property types from MySQL (local only)
   build-plugin.ts          build the self-contained folder OpenClaw installs
+  build-embeddings.ts      embed every active listing into the local vector store
+  semantic-experiment.ts   compare ranking settings on the labelled test set (local only)
+  semantic-review.ts       write a few searches by description for a person to judge
   link-openclaw.sh         link the local OpenClaw SDK for tests
   eval-llm.ts              score the real agent on single messages
   eval-conversation.ts     score the real agent on whole conversations
-  lib/                     eval helpers (reply text, subset match, number grounding)
+  lib/                     eval helpers (reply text, subset match, number grounding,
+                           "Why it matched" quote checks)
 .env.example               environment variables the agent needs
 ```
 
@@ -115,6 +140,8 @@ Requires Node 24.16+ and an OpenClaw checkout at `~/Developer/openclaw`
 | `corepack pnpm eval` | Score the real agent on every single-message test query (gateway stopped, lid open) |
 | `corepack pnpm eval:chat` | Score the real agent on scripted multi-turn conversations (gateway stopped, lid open) |
 | `corepack pnpm eval:market` | Same, for market questions: also checks declines, the advice disclaimer and that every number comes from the data |
+| `corepack pnpm embed` | Embed new or changed listings into `~/.openclaw/idx-agent/embeddings.sqlite` (needs `GEMINI_API_KEY`; `--dry-run` shows the cost first) |
+| `corepack pnpm eval:semantic` | Same, for search by description: also checks results stay inside the filters, quotes come from the listing, and sensitive parts are declined |
 
 Install the plugin once (from the OpenClaw checkout):
 

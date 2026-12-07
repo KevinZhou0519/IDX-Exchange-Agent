@@ -10,7 +10,8 @@
       "update_search",
       "show_listings",
       "show_sold_comps",
-      "market_report"
+      "market_report",
+      "mls_semantic_search"
     ]
   },
   "skills": [

@@ -49,8 +49,14 @@ export function withoutField(f: ResolvedFilters, field: FilterField): ResolvedFi
 
 async function askOptions(f: ResolvedFilters, facet: Facet, total: number, counter: Counter): Promise<AskOption[]> {
   if (facet === "price") {
+    // Each point carries its own count, so the model never pages through
+    // listings to work out how many are under a price.
     const points = [...new Set(await counter.priceQuartiles(f, total))];
-    return points.map((price) => ({ label: `$${thousands(price)}` }));
+    const options: AskOption[] = [];
+    for (const price of points) {
+      options.push(withCount(`up to $${thousands(price)}`, await counter.count({ ...f, maxPrice: price })));
+    }
+    return options;
   }
   const rows = await counter.facet(f, facet);
   return rows.map((row) =>

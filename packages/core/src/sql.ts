@@ -84,6 +84,42 @@ export function listingsPage(f: ResolvedFilters, page: number): Sql {
   };
 }
 
+/** Every listing's text columns for embedding (the same rows `listingWhere` searches). */
+export function embeddingSource(): Sql {
+  return {
+    sql: "SELECT L_ListingID, L_Type_, L_City, L_Keyword2, LM_Dec_3, LM_Int2_3, YearBuilt, L_Remarks FROM rets_property ORDER BY id",
+    params: [],
+  };
+}
+
+/** IDs of the listings that pass the filters; null when no filter is set (every listing is a candidate). */
+export function candidateIds(f: ResolvedFilters): Sql | null {
+  const where = listingWhere(f);
+  if (where.sql === "1=1") return null;
+  return { sql: `SELECT L_ListingID AS listing_id FROM rets_property WHERE ${where.sql}`, params: where.params };
+}
+
+/** Keyword relevance from the remarks FULLTEXT index, within the filters, best first. */
+export function keywordRanking(f: ResolvedFilters, text: string, limit: number): Sql {
+  const where = listingWhere(f);
+  const match = "MATCH(L_Remarks) AGAINST (? IN NATURAL LANGUAGE MODE)";
+  return {
+    sql:
+      `SELECT L_ListingID AS listing_id, ${match} AS score FROM rets_property WHERE ${where.sql} ` +
+      `AND ${match} ORDER BY score DESC, id ASC LIMIT ?`,
+    params: [text, ...where.params, text, limit],
+  };
+}
+
+/** Card columns for the given listings (the caller puts them in rank order). */
+export function listingsByIds(ids: string[]): Sql {
+  if (!ids.length) throw new Error("listingsByIds needs at least one ID.");
+  return {
+    sql: `SELECT ${LISTING_COLUMNS}, L_ListingID FROM rets_property WHERE L_ListingID IN (${placeholders(ids.length)}) ORDER BY id`,
+    params: ids,
+  };
+}
+
 /** Match counts grouped by one facet, as rows of { value, total }. */
 export function facetCounts(f: ResolvedFilters, facet: "city" | "type" | "beds"): Sql {
   const where = listingWhere(f);
