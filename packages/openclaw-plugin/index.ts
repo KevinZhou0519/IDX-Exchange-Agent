@@ -1,7 +1,7 @@
 // OpenClaw adapter for the IDX agent. The only file that imports OpenClaw;
 // all behavior lives in @idx/core. Each tool is created per call with the
 // chat's session key, so every conversation has its own saved search.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,16 +15,22 @@ import {
   createDbCounter,
   createMessageLog,
   createSqliteStore,
+  createVectorStore,
+  geminiEmbedder,
+  indexFromStore,
   loadVocabulary,
   marketReport,
+  semanticSearch,
   showListings,
   showSoldComps,
   updateSearch,
+  type Embedder,
   type Extraction,
   type DbConfig,
   type MessageLog,
   type NextAction,
-  type SearchDeps,
+  type SemanticDeps,
+  type VectorIndex,
   type Vocabulary,
 } from "@idx/core";
 
@@ -59,6 +65,16 @@ const MarketSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+
+const SEMANTIC_DESCRIPTION = [
+  "Search homes for sale by description: style, feel or features the filters can't express",
+  "(\"charming craftsman with original woodwork\", \"mid-century with walls of glass\", \"room to work from home\").",
+  "Put those words in `wishes`; put any city, price, beds, type, pool, view or HOA in their usual fields, exactly as for update_search.",
+  "Ranks listings within this chat's filters by meaning and returns the top 5.",
+  "Not for filters alone (\"3 bed condo in Irvine under $1M\", \"with a pool\"): use update_search.",
+  "Not for what similar homes sold for (show_sold_comps) or market questions (market_report).",
+  "Never put who lives in an area, safety, religion, schools' students or how a buyer pays in `wishes`: decline that part instead.",
+].join(" ");
 
 /** Evaluation runs only (scripts/eval-*.ts). Unset by default, so user messages are never written to disk. */
 function logForEval(tool: string, sessionKey: string, params: unknown, details: unknown) {
@@ -140,7 +156,7 @@ export function sessionScopeWarning(config: { session?: { dmScope?: string } }):
   );
 }
 
-export function createTools(deps: SearchDeps, sessionKey: string | undefined, messages?: MessageLog) {
+export function createTools(deps: SemanticDeps, sessionKey: string | undefined, messages?: MessageLog) {
   return {
     update_search: {
       name: "update_search",
@@ -204,11 +220,66 @@ export function createTools(deps: SearchDeps, sessionKey: string | undefined, me
         });
       },
     },
+    mls_semantic_search: {
+      name: "mls_semantic_search",
+      label: "Search by description",
+      description: SEMANTIC_DESCRIPTION,
+      parameters: ExtractionSchema,
+      async execute(_toolCallId: string, params: Extraction) {
+        return guarded(sessionKey, async (key) => {
+          const result = await semanticSearch(deps, key, params, messages?.latest(key));
+          logForEval("mls_semantic_search", key, params, result);
+          const { outcome, summary, matchedOn, ignored, text, instruction, update } = result;
+          // The model needs each listing's remarks for its "why it matched" line, matched to the card number.
+          const matches = result.matches?.map((m, i) => ({ n: i + 1, remarks: m.remarks }));
+          return textResult(JSON.stringify({ outcome, summary, matchedOn, ignored, text, matches, issues: update?.issues, instruction }), result);
+        });
+      },
+    },
   };
 }
 
 export type IdxTools = ReturnType<typeof createTools>;
-const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report"] as const;
+const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search"] as const;
+
+/**
+ * Loads the listing vectors the first time a search by description needs them,
+ * then keeps them in memory. Null while the file is missing (it is never
+ * created here) or holds no vectors for this model; it checks again next time.
+ */
+export function vectorLoader(path: string, model: string, dimensions: number): () => VectorIndex | null {
+  let loaded: VectorIndex | undefined;
+  return () => {
+    if (loaded) return loaded;
+    if (!existsSync(path)) return null;
+    const store = createVectorStore(path, model, dimensions);
+    try {
+      const index = indexFromStore(store, model, dimensions);
+      if (index.ids.length) loaded = index;
+      return loaded ?? null;
+    } finally {
+      store.close();
+    }
+  };
+}
+
+/** Gemini when GEMINI_API_KEY is set; otherwise one that always fails, so the tool reports "unavailable". */
+function pluginEmbedder(warn: (message: string) => void): Embedder {
+  try {
+    return geminiEmbedder({ apiKey: process.env.GEMINI_API_KEY });
+  } catch {
+    warn("idx-agent: GEMINI_API_KEY is not set, so search by description is unavailable. Add it to ~/.openclaw/.env and restart the gateway.");
+    return {
+      model: "gemini-embedding-001",
+      dimensions: 768,
+      maxInputs: 1,
+      maxTokens: 1,
+      embed: async () => {
+        throw new Error("GEMINI_API_KEY is not set");
+      },
+    };
+  }
+}
 
 export default definePluginEntry({
   id: "idx-agent",
@@ -232,11 +303,15 @@ export default definePluginEntry({
     const warning = sessionScopeWarning(api.config as { session?: { dmScope?: string } });
     if (warning) api.logger.warn(warning);
     const db = createDb(pluginDbConfig());
-    const deps: SearchDeps = {
+    const embedder = pluginEmbedder((message) => api.logger.warn(message));
+    const deps: SemanticDeps = {
       store: createSqliteStore(join(stateDir, "searches.sqlite")),
       db,
       counter: createDbCounter(db),
       vocab,
+      embedder,
+      // Built by `corepack pnpm embed`; the vectors are loaded on the first search by description.
+      vectors: vectorLoader(join(stateDir, "embeddings.sqlite"), embedder.model, embedder.dimensions),
     };
     // Needs channels.whatsapp.pluginHooks.messageReceived: true to receive
     // WhatsApp messages; without it, quotes are checked against the model's copy.

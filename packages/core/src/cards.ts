@@ -1,6 +1,7 @@
 // Turns database rows into WhatsApp-friendly text: listing cards, page
 // headers and a sold-comps summary. mysql2 returns DECIMAL columns as
 // strings, so numeric fields accept number | string | null.
+import { stripContacts } from "./embedding-text.ts";
 import { PAGE_SIZE } from "./sql.ts";
 
 type Num = number | string | null;
@@ -83,7 +84,8 @@ export function formatCard(row: ListingRow, n: number): string {
     `   ${[...features, hoa === null ? "No HOA listed" : `HOA ${dollars(hoa)}/mo`].join(" · ")}`,
     `   ${count(row.PhotoCount)} photos · ${count(row.DaysOnMarket)} days on market · MLS# ${row.L_DisplayId ?? DASH}`,
   ];
-  const remarks = row.L_Remarks?.trim();
+  // Contact details are left out: the agent shows listings, not who to call.
+  const remarks = stripContacts(row.L_Remarks ?? "");
   if (remarks) {
     const short = remarks.length > REMARKS_CHARS ? `${remarks.slice(0, REMARKS_CHARS)}…` : remarks;
     lines.push(`   "${short}"`);

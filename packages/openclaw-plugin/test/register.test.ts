@@ -45,4 +45,35 @@ describe("plugin manifest and skills", () => {
     expect(description).toMatch(/database/i);
     expect(description).toMatch(/only from the market_report tool/);
   });
+
+  it("ships the semantic-search skill, whose description routes descriptions and keeps filters on update_search", () => {
+    const skill = read("../skills/semantic-search/SKILL.md");
+    expect(skill).toMatch(/^---\nname: semantic-search\ndescription: .+\n---\n/);
+    const description = skill.match(/^description: (.+)$/m)![1];
+    expect(description).toMatch(/style|feel/i);
+    expect(description).toContain("mls_semantic_search");
+    expect(description).toMatch(/filters alone.*update_search/i);
+  });
+
+  it("the semantic-search description itself carries the decline rule, since only descriptions are always in the prompt", () => {
+    const description = read("../skills/semantic-search/SKILL.md").match(/^description: (.+)$/m)![1];
+    expect(description).toMatch(/who lives/i);
+    expect(description).toMatch(/safe/i);
+    expect(description).toMatch(/religio|worship/i);
+    expect(description).toMatch(/Section 8/);
+    expect(description).toMatch(/decline/i);
+  });
+
+  it("the tool description and the search skill draw the same line", async () => {
+    const { createTools } = await import("../index.ts");
+    const { fakeDeps } = await import("./fake-deps.ts");
+    const tool = createTools(fakeDeps(1), "chat").mls_semantic_search.description;
+    expect(tool).toMatch(/style, feel or features/);
+    expect(tool).toMatch(/filters alone.*update_search/i);
+    const search = read("../skills/property-search/SKILL.md");
+    expect(search.match(/^description: (.+)$/m)![1]).toMatch(/style or feel.*semantic-search/i);
+    expect(search).toContain("mls_semantic_search");
+    // "More" after a search by description must not page through an unranked list.
+    expect(search).toMatch(/after a search by description.*not.*show_listings/is);
+  });
 });

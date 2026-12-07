@@ -47,6 +47,12 @@ describe("formatCard", () => {
     expect(formatCard({ ...listing, L_Remarks: "Irvine’s 🏡 home" }, 1)).toContain('"Irvine’s 🏡 home"');
   });
 
+  it("leaves phone numbers, emails and links out of the remarks snippet", () => {
+    const card = formatCard({ ...listing, L_Remarks: "Sunny corner home. Call (626) 555-0100 or agent@example.com, tour at https://example.com/tour." }, 1);
+    expect(card).toContain("Sunny corner home.");
+    expect(card).not.toMatch(/555|example\.com/);
+  });
+
   it("shows half baths", () => {
     expect(formatCard({ ...listing, LM_Dec_3: "2.5" }, 1)).toContain("3 bd / 2.5 ba");
   });

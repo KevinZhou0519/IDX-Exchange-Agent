@@ -1,6 +1,6 @@
 ---
 name: property-search
-description: Use when the user wants to find, search, browse or shop for homes, houses, condos, townhomes or listings for sale in California, refines a search (budget, type, bedrooms, pool, HOA, "more", "start over"), or asks what similar homes sold for.
+description: Use when the user wants to find, search, browse or shop for homes, houses, condos, townhomes or listings for sale in California, refines a search (budget, type, bedrooms, pool, HOA, "more", "start over"), or asks what similar homes sold for. When they describe the home's style or feel ("charming craftsman", "room to work from home"), use the semantic-search skill (mls_semantic_search) instead.
 ---
 
 # Property search
@@ -46,8 +46,12 @@ Call `update_search` with `attempt: 1`:
   both `minPrice` and `maxPrice`. Monthly rent is not a sale price.
 - `pool` / `view`: `priority: "must"` for "with a pool", `"nice"` for "ideally a
   pool" or "would like a view".
-- "Not a condo" goes in `excludeTypes`. Wishes no field covers ("near good
-  schools", "quiet street") go in `wishes`.
+- "Not a condo" goes in `excludeTypes`.
+- If the message describes the home's style, feel or features that no field
+  covers ("charming craftsman", "big yard for a garden", "quiet cul-de-sac"),
+  call `mls_semantic_search` instead (semantic-search skill): the same fields,
+  plus those words in `wishes`. Plain filter words ("with a pool", "with a
+  view", "no HOA") stay with `update_search`.
 
 Use exactly these field names (include only what this message mentions):
 
@@ -114,7 +118,9 @@ user you could not process it and ask them to rephrase.
 
 ## 4. More results and sold homes
 
-- "More", "next", "show more" → always `show_listings` with the next page
+- "More" after a search by description (`mls_semantic_search`): do not call
+  `show_listings`; follow the semantic-search skill.
+- Otherwise "More", "next", "show more" → always `show_listings` with the next page
   number (page 2 after the first results, then 3…), even when you think every
   result was shown: the tool says when there are no more. Send its text as
   returned, and do not call any other tool for "more".
