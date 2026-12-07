@@ -99,6 +99,24 @@ const declined = (topic: SensitiveTopic): SemanticResult => ({
   instruction: `Decline in one sentence: "${DECLINE[topic]}" Nothing was searched.`,
 });
 
+/**
+ * Backstop for a mixed message ("a home in Irvine near lots of Christian
+ * families"): the search runs on the rest, but the model must still say it
+ * can't help with the sensitive part. Checks the user's real message when
+ * known, since the model may leave that part out of its own copy.
+ */
+export function declineFirst(
+  realText: string | undefined,
+  input: unknown,
+  instruction: string | undefined,
+): { declinedPart: SensitiveTopic; instruction: string } | null {
+  const copy = (input as { text?: unknown } | null)?.text;
+  const declinedPart = sensitiveRequest(realText ?? (typeof copy === "string" ? copy : ""));
+  if (!declinedPart) return null;
+  const then = instruction ? ` Then: ${instruction}` : "";
+  return { declinedPart, instruction: `First decline that part in one sentence: "${DECLINE[declinedPart]}"${then}` };
+}
+
 export async function semanticSearch(
   deps: SemanticDeps,
   sessionKey: string,
@@ -106,16 +124,8 @@ export async function semanticSearch(
   realText?: string,
 ): Promise<SemanticResult> {
   const result = await search(deps, sessionKey, input, realText);
-  // Backstop for a mixed message: the model left the sensitive part out of
-  // `wishes` but must still say it can't help with it.
-  const message = realText ?? (typeof input?.text === "string" ? input.text : "");
-  const declinedPart = result.outcome === "declined" ? null : sensitiveRequest(message);
-  if (!declinedPart) return result;
-  return {
-    ...result,
-    declinedPart,
-    instruction: `First decline that part in one sentence: "${DECLINE[declinedPart]}" Then: ${result.instruction}`,
-  };
+  const decline = result.outcome === "declined" ? null : declineFirst(realText, input, result.instruction);
+  return decline ? { ...result, ...decline } : result;
 }
 
 async function search(deps: SemanticDeps, sessionKey: string, input: Extraction, realText?: string): Promise<SemanticResult> {

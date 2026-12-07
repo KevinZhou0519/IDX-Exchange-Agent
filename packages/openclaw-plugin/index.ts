@@ -16,6 +16,7 @@ import {
   createMessageLog,
   createSqliteStore,
   createVectorStore,
+  declineFirst,
   geminiEmbedder,
   indexFromStore,
   loadVocabulary,
@@ -166,10 +167,15 @@ export function createTools(deps: SemanticDeps, sessionKey: string | undefined, 
       async execute(_toolCallId: string, params: Extraction) {
         return guarded(sessionKey, async (key) => {
           const result = await updateSearch(deps, key, params, messages?.latest(key));
-          const details = { ...result, instruction: nextInstruction(result.next) };
+          const instruction = nextInstruction(result.next);
+          const decline = declineFirst(messages?.latest(key), params, instruction);
+          const details = { ...result, instruction, ...decline };
           logForEval("update_search", key, params, details);
-          const { outcome, summary, issues, next, text, instruction } = details;
-          return textResult(JSON.stringify({ outcome, summary, issues, next, text, instruction }), details);
+          const { outcome, summary, issues, next, text } = details;
+          return textResult(
+            JSON.stringify({ outcome, summary, issues, next, text, declinedPart: decline?.declinedPart, instruction: details.instruction }),
+            details,
+          );
         });
       },
     },

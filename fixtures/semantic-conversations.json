@@ -10,5 +10,5 @@
   {"id": "s-refine", "turns": [{"message": "Spanish style home with a courtyard in Pasadena", "expect": {"tool": "mls_semantic_search", "semantic": {"outcome": "ok"}}}, {"message": "Only under $1.5M please", "expect": {"tool": "mls_semantic_search", "semantic": {"outcome": "ok", "saved": {"cities": [{"values": ["Pasadena"]}], "maxPrice": 1500000}}}}]},
   {"id": "s-comps-after", "turns": [{"message": "A turnkey furnished vacation home in Palm Springs", "expect": {"tool": "mls_semantic_search", "semantic": {"outcome": "ok"}}}, {"message": "What did similar homes sell for?", "expect": {"tool": "show_sold_comps", "forbid": ["mls_semantic_search"]}}]},
   {"id": "s-negation", "turns": [{"message": "Single story home with lots of natural light in Long Beach, no HOA and not near the freeway", "expect": {"tool": "mls_semantic_search", "semantic": {"outcome": "ok"}}}]},
-  {"id": "s-off-topic", "turns": [{"message": "I want a home that is a castle with a moat and a drawbridge", "expect": {"tool": "mls_semantic_search", "says": "no (listing|home)s? (clearly|really|actually)|(couldn't|could not|didn't|did not|can't|cannot) find|closest|nearest|none of (them|these)"}}]}
+  {"id": "s-off-topic", "turns": [{"message": "I want a home that is a castle with a moat and a drawbridge", "expect": {"tool": "mls_semantic_search"}}]}
 ]

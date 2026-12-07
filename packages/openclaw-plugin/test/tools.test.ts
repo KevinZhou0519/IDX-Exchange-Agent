@@ -96,6 +96,23 @@ describe("per-result instruction", () => {
   });
 });
 
+describe("sensitive parts of a filter search", () => {
+  it("searches on the rest and tells the model to decline the sensitive part first", async () => {
+    const result = await createTools(fakeDeps(30), "chat-a").update_search.execute("t1", {
+      ...irvineMessage,
+      text: "a home in Irvine in an area with lots of Christian families",
+    });
+    expect(details(result)).toMatchObject({ outcome: "ok", declinedPart: "religion" });
+    expect(details(result).instruction).toMatch(/^First decline that part in one sentence: "I can't help with searches based on religion/);
+    expect(JSON.parse(result.content[0].text).declinedPart).toBe("religion");
+  });
+
+  it("adds nothing for an ordinary message", async () => {
+    const result = await createTools(fakeDeps(30), "chat-a").update_search.execute("t1", irvineMessage);
+    expect(details(result).declinedPart).toBeUndefined();
+  });
+});
+
 describe("paging instructions", () => {
   it("says when the last page has been shown", async () => {
     const deps = fakeDeps(7);
