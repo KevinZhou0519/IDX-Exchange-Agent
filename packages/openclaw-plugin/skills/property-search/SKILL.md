@@ -111,7 +111,9 @@ user you could not process it and ask them to rephrase.
   question about `facet`, listing the `options` with their numbers, e.g. "208
   homes left: Condominium (163), Townhouse (26), SingleFamilyResidence (12).
   Which type?" Use plain words for type names (single-family home, condo).
-  For `price`, say what share of homes are under each price point.
+  For `price`, each option's number is how many homes are at or under that
+  price. Every number you need is in `options`: never page through listings
+  to count them.
 - **`relax`**: nothing matches. Offer each item in `suggestions` with its
   number, e.g. "Without the price limit there are 14." If `suggestions` is
   empty, say nothing is listed for that search and ask what to change.

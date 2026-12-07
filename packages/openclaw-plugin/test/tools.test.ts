@@ -102,8 +102,13 @@ describe("paging instructions", () => {
     await createTools(deps, "chat-a").update_search.execute("t1", irvineMessage);
     const last = await createTools(deps, "chat-a").show_listings.execute("t2", { page: 2 });
     expect(details(last).instruction).toMatch(/All 7 results have now been shown/);
-    const middle = await createTools(fakeDeps(12), "chat-b").show_listings.execute("t3", { page: 1 });
-    expect(details(middle).instruction).toBeUndefined();
+  });
+
+  it("tells the model to stop after one page when there are more", async () => {
+    const deps = fakeDeps(12);
+    await createTools(deps, "chat-b").update_search.execute("t1", irvineMessage);
+    const middle = await createTools(deps, "chat-b").show_listings.execute("t3", { page: 1 });
+    expect(details(middle).instruction).toMatch(/one page.*only when the user asks for more again/i);
   });
 });
 
