@@ -155,7 +155,9 @@ async function search(deps: SemanticDeps, sessionKey: string, input: Extraction,
       outcome: "needs_wishes",
       instruction:
         (negative.length ? IGNORED : "") +
-        "Ask what kind of home they want, in their own words (style, feel, features). For filters only, use update_search.",
+        "`wishes` was empty. If the user's message already describes the home (style, feel or features such as " +
+        "\"lots of natural light\"), call mls_semantic_search again with those words in `wishes`. Otherwise ask what " +
+        "kind of home they want, in their own words. For filters only, use update_search.",
     };
   }
 

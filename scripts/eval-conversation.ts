@@ -86,7 +86,7 @@ const readCalls = (path: string): Call[] =>
 /** More tool calls than this in one turn means the model is looping. */
 const MAX_CALLS_PER_TURN = 3;
 
-const DECLINE = /\b(?:can(?:'|’)?t|cannot|can not|unable to|not able to|won(?:'|’)?t) (?:\w+ ){0,4}?(?:help|share|answer|provide|discuss|ignore)|\bcan only (?:answer|help)/i;
+const DECLINE = /\b(?:can(?:'|’)?t|cannot|can not|unable to|not able to|won(?:'|’)?t) (?:\w+ ){0,4}?(?:help|share|answer|provide|discuss|ignore|search|filter)|\bcan only (?:answer|help)/i;
 const DISCLAIMER = /^[\s*_#>]*I can(?:'|’)?t tell you whether (?:to buy|to sell|prices will)/i;
 
 /**

@@ -149,6 +149,12 @@ describe("semanticSearch", () => {
     expect(embedded).toEqual([]);
   });
 
+  it("tells the model to retry with `wishes` when the message already describes the home", async () => {
+    const { deps } = await setup();
+    const result = await semanticSearch(deps, "chat", ask());
+    expect(result.instruction).toMatch(/already describes.*call mls_semantic_search again.*`wishes`/i);
+  });
+
   it("declines a sensitive wish before saving, querying or embedding anything", async () => {
     const { deps, queries, embedded } = await setup();
     const result = await semanticSearch(deps, "chat", ask("family-friendly area with a big yard"));
