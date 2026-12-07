@@ -36,7 +36,7 @@ Call `update_search` with `attempt: 1`:
 | `minBeds` | Whole number | "3br" → `3`; "studio" → `0` |
 | `minBaths` | Steps of 0.5 | "2 and a half" or "2½" → `2.5`; "3/2" (beds/baths) → `2` |
 | `minSqft` | Whole number | "1,800 sq ft" → `1800` |
-| `maxHoa` | Whole dollars per month | "HOA under $500" → `500` |
+| `maxHoa` | Whole dollars per month | "HOA under $500" → `500`; "no HOA" → `0` |
 | `pool` / `view` | `true` / `false` | "no pool" → `false` |
 
 - The tool corrects city typos against the data, so keep the user's spelling.

@@ -28,6 +28,8 @@ export function checkEvidence(
   if (value === undefined || kind === undefined) return "ok";
   switch (kind) {
     case "amount":
+      // "No HOA" means a limit of 0 (prices can't be 0: their range starts higher).
+      if (value === 0 && NEGATION.test(quote)) return "ok";
       return parseAmounts(evidence).includes(value as number) ? "ok" : "value_mismatch";
     case "count":
       // Phrasings the reader cannot verify ("2 and a half", "2½", "3/2",
