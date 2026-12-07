@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkedEmbed,
   createMemoryStore,
+  DEFAULT_MIN_SCORE,
   fakeEmbedder,
   saveUpdate,
   semanticSearch,
@@ -77,7 +78,8 @@ const counter: Counter = {
   priceQuartiles: async () => [1, 2, 3],
 };
 
-async function setup(options: SemanticDeps["options"] = {}, keywordHits: string[] = []) {
+// The fake embedder's scores mean nothing, so most tests switch off the tuned floor and keywords.
+async function setup(options: SemanticDeps["options"] = { minScore: 0, useKeywords: false }, keywordHits: string[] = []) {
   const fake = fakeEmbedder(256);
   const embedded: string[][] = [];
   const embedder: Embedder = { ...fake, embed: async (texts, kind) => (embedded.push(texts), fake.embed(texts, kind)) };
@@ -179,13 +181,22 @@ describe("semanticSearch", () => {
   });
 
   it("merges keyword hits when keywords are switched on", async () => {
-    const vectorOnly = await setup({ minScore: 0.3 });
+    const vectorOnly = await setup({ minScore: 0.3, useKeywords: false });
     const withKeywords = await setup({ minScore: 0.3, useKeywords: true }, ["L5"]);
     const wish = ask("charming craftsman bungalow with original woodwork and mountain views");
     expect((await semanticSearch(vectorOnly.deps, "chat", wish)).matches!.map((m) => m.listingId)).not.toContain("L5");
     const merged = await semanticSearch(withKeywords.deps, "chat", wish);
     expect(merged.matches!.map((m) => m.listingId)).toContain("L5");
     expect(merged.matches!.find((m) => m.listingId === "L5")!.score).toBeNull();
+  });
+
+  it("by default merges keyword hits and hides vector matches below the tuned floor", async () => {
+    expect(DEFAULT_MIN_SCORE).toBe(0.6);
+    const { deps, queries } = await setup({}, ["L5"]);
+    const result = await semanticSearch(deps, "chat", ask("charming craftsman bungalow with original woodwork and mountain views"));
+    expect(queries.some((q) => q.sql.includes("MATCH("))).toBe(true);
+    expect(result.matches!.map((m) => m.listingId)).toContain("L5");
+    for (const m of result.matches!) expect(m.score === null || m.score >= DEFAULT_MIN_SCORE).toBe(true);
   });
 
   it("is unavailable when vectors are missing, from another model, or the embedder fails or hangs", async () => {
@@ -202,7 +213,7 @@ describe("semanticSearch", () => {
     failing.deps.embedder = { ...failing.deps.embedder, embed: async () => { throw new Error("network down"); } };
     expect((await semanticSearch(failing.deps, "chat", ask("craftsman"))).outcome).toBe("unavailable");
 
-    const hanging = await setup({ timeoutMs: 20 });
+    const hanging = await setup({ minScore: 0, useKeywords: false, timeoutMs: 20 });
     hanging.deps.embedder = { ...hanging.deps.embedder, embed: () => new Promise(() => {}) };
     expect((await semanticSearch(hanging.deps, "chat", ask("craftsman"))).outcome).toBe("unavailable");
   });

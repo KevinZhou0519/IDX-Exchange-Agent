@@ -16,8 +16,14 @@ export const SEMANTIC_RESULTS = 5;
 const POOL = 50;
 /** Remarks given to the model per match, for its "why it matched" line. */
 export const MATCH_REMARKS_CHARS = 600;
-/** Chosen from real scores in Milestone 3; until then nothing is cut. */
-export const DEFAULT_MIN_SCORE = 0;
+/**
+ * Chosen on the Week 6 test set (gemini-embedding-001, 768 numbers): it keeps
+ * nearly every listing marked as fitting and drops clearly unrelated ones.
+ * Fitting and non-fitting scores overlap, so it can't do more than that.
+ */
+export const DEFAULT_MIN_SCORE = 0.6;
+/** Merging keyword hits tied on average and avoided the worst misses (exact terms like "solar"). */
+export const DEFAULT_USE_KEYWORDS = true;
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 export type SemanticDeps = SearchDeps & {
@@ -143,7 +149,7 @@ export async function semanticSearch(
   const ranked = rankByVector(index, query, candidates, POOL).filter((r) => r.score >= minScore);
   const scores = new Map(ranked.map((r) => [r.id, r.score]));
   let order = ranked.map((r) => r.id);
-  if (deps.options?.useKeywords) {
+  if (deps.options?.useKeywords ?? DEFAULT_USE_KEYWORDS) {
     const hits = await deps.db.query<{ listing_id: string }>(keywordRanking(saved, positive, POOL));
     order = fuseRankings([order, hits.map((h) => h.listing_id)]);
   }
