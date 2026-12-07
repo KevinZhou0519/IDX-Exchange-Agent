@@ -229,10 +229,10 @@ export function createTools(deps: SemanticDeps, sessionKey: string | undefined, 
         return guarded(sessionKey, async (key) => {
           const result = await semanticSearch(deps, key, params, messages?.latest(key));
           logForEval("mls_semantic_search", key, params, result);
-          const { outcome, summary, matchedOn, ignored, text, instruction, update } = result;
+          const { outcome, summary, matchedOn, ignored, declinedPart, text, instruction, update } = result;
           // The model needs each listing's remarks for its "why it matched" line, matched to the card number.
           const matches = result.matches?.map((m, i) => ({ n: i + 1, remarks: m.remarks }));
-          return textResult(JSON.stringify({ outcome, summary, matchedOn, ignored, text, matches, issues: update?.issues, instruction }), result);
+          return textResult(JSON.stringify({ outcome, summary, matchedOn, ignored, declinedPart, text, matches, issues: update?.issues, instruction }), result);
         });
       },
     },

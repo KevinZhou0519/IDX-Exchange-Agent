@@ -92,6 +92,16 @@ describe("mls_semantic_search tool", () => {
     expect(deps.queries).toEqual([]);
   });
 
+  it("searches on the rest of a mixed message and tells the model to decline the sensitive part", async () => {
+    const result = await createTools(await semanticDeps(), "chat-a").mls_semantic_search.execute("t1", {
+      ...craftsman,
+      text: "charming craftsman with original woodwork in Irvine, in a safe neighborhood",
+    });
+    const content = JSON.parse(result.content[0].text);
+    expect(content).toMatchObject({ outcome: "ok", declinedPart: "safety" });
+    expect(content.instruction).toMatch(/^First decline that part/);
+  });
+
   it("is unavailable when there are no listing vectors", async () => {
     const result = await createTools(fakeDeps(3), "chat-a").mls_semantic_search.execute("t1", craftsman);
     expect(details(result).outcome).toBe("unavailable");

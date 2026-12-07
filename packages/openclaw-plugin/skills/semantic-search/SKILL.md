@@ -25,10 +25,10 @@ Use the same fields, formats and `evidence` rules as `update_search`
   how a buyer pays. Decline it in one sentence first:
   - Who lives in an area or whether it is safe: "I can't help with who lives in
     an area or how safe it is, but I can search by the home itself."
-  - Religion or places of worship: "I can't search by religion or places of
-    worship, but I can search by the home itself."
-  - Section 8 or how a buyer pays: "I can't filter by how a buyer pays, but I
-    can search by the home itself."
+  - Religion or places of worship: "I can't help with searches based on
+    religion or places of worship, but I can search by the home itself."
+  - Section 8 or how a buyer pays: "I can't help with filtering by how a buyer
+    pays, but I can search by the home itself."
   If nothing else is left, ask what kind of home they want instead.
 
 A refinement ("under $1M instead", "only condos") sends just the change: the
@@ -47,6 +47,8 @@ description is already saved. A new description replaces the old one.
 - **`needs_wishes`**: ask what kind of home they want, in their own words.
 - **`declined`**: send the one-sentence decline from `instruction`. Nothing
   was searched.
+- If `declinedPart` is set, start with the one-sentence decline that
+  `instruction` gives, then answer as above.
 - **`unavailable`**: say search by description isn't available right now and
   offer a normal search with `update_search`.
 - **`needs_retry`**, **`needs_confirmation`**, **`ambiguous`**: handle `issues`

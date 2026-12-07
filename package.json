@@ -15,6 +15,7 @@
     "setup:db": "node scripts/setup-db.ts",
     "eval:chat": "caffeinate -i node scripts/eval-conversation.ts",
     "eval:market": "caffeinate -i node scripts/eval-conversation.ts --fixture market-conversations.json",
+    "eval:semantic": "caffeinate -i node scripts/eval-conversation.ts --fixture semantic-conversations.json",
     "embed": "node scripts/build-embeddings.ts"
   },
   "devDependencies": {

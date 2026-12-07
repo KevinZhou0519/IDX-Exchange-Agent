@@ -6,14 +6,42 @@ export function precisionAt(ranked: string[], relevant: Set<string>, k: number):
   return ranked.slice(0, k).filter((id) => relevant.has(id)).length / k;
 }
 
+/**
+ * Share of 3-word sequences two remarks must have in common to count as one
+ * listing shown twice. On real listings in four cities, different texts at or
+ * above this overlap were relistings or near-copies with a few words changed.
+ */
+const SIMILAR_REMARKS = 0.6;
+
+function shingles(text: string): Set<string> {
+  const words = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const out = new Set<string>();
+  for (let i = 0; i + 2 < words.length; i++) out.add(`${words[i]} ${words[i + 1]} ${words[i + 2]}`);
+  return out;
+}
+
+/** True when two remarks are the same text, or the same text with a few words changed. Empty remarks never match. */
+export function similarRemarks(a: string, b: string): boolean {
+  const left = a.trim().toLowerCase();
+  const right = b.trim().toLowerCase();
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const x = shingles(a);
+  const y = shingles(b);
+  if (!x.size || !y.size) return false;
+  let shared = 0;
+  for (const s of x) if (y.has(s)) shared++;
+  return shared / (x.size + y.size - shared) >= SIMILAR_REMARKS;
+}
+
 /** The first k ids, skipping any whose description repeats an earlier one (as the search shows them). */
 export function topDistinct(ids: string[], textOf: (id: string) => string, k: number): string[] {
-  const seen = new Set<string>();
+  const shown: string[] = [];
   const out: string[] = [];
   for (const id of ids) {
-    const key = textOf(id).trim().toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const text = textOf(id);
+    if (shown.some((earlier) => similarRemarks(earlier, text))) continue;
+    shown.push(text);
     out.push(id);
     if (out.length === k) break;
   }

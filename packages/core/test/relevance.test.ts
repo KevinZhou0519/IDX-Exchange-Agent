@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseLabels, precisionAt, topDistinct } from "../src/index.ts";
+import { parseLabels, precisionAt, similarRemarks, topDistinct } from "../src/index.ts";
 
 describe("precisionAt", () => {
   it("is the share of the first k results that are relevant", () => {
@@ -16,6 +16,35 @@ describe("topDistinct", () => {
   it("keeps the first k listings, skipping a repeated description", () => {
     const text: Record<string, string> = { a: "Same words", b: "same words", c: "Other", d: "Third" };
     expect(topDistinct(["a", "b", "c", "d"], (id) => text[id], 2)).toEqual(["a", "c"]);
+  });
+});
+
+describe("similarRemarks", () => {
+  const base = "Step inside this sunny craftsman cottage with a wide front porch, original built-ins, a brick fireplace and a deep garden full of roses.";
+
+  it("treats the same text, or the same text with a few words changed, as a repeat", () => {
+    expect(similarRemarks(base, base.toUpperCase())).toBe(true);
+    expect(similarRemarks(base, base.replace("roses", "citrus trees") + " Two-car garage.")).toBe(true);
+  });
+
+  it("keeps different listings that share a stock phrase or two", () => {
+    expect(similarRemarks(base, "Step inside this modern condo with a rooftop deck, city views and a sleek kitchen.")).toBe(false);
+    expect(similarRemarks("Cozy.", "Bright.")).toBe(false);
+  });
+
+  it("never treats two listings without remarks as one", () => {
+    expect(similarRemarks("", "  ")).toBe(false);
+  });
+});
+
+describe("topDistinct with near-repeats", () => {
+  it("skips a description that is a near-copy of an earlier one", () => {
+    const text: Record<string, string> = {
+      a: "Charming craftsman bungalow with original woodwork, a wide porch and a deep garden in a quiet spot.",
+      b: "Charming craftsman bungalow with original woodwork, a wide porch and a deep garden in a quiet area.",
+      c: "Modern condo with a rooftop deck.",
+    };
+    expect(topDistinct(["a", "b", "c"], (id) => text[id], 2)).toEqual(["a", "c"]);
   });
 });
 

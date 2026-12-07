@@ -45,6 +45,7 @@ const LISTINGS: Row[] = [
   row("L4", "Irvine", "Craftsman home with mountain views and original woodwork, charming porch."),
   row("L5", "Pasadena", "Spanish revival with arched windows and a shaded courtyard."),
   row("L6", "Pasadena", "Craftsman with a wide porch, built-ins and views of the mountains. Call (626) 555-0100."),
+  row("L7", "Pasadena", "Charming craftsman bungalow with original woodwork and mountain views. Two-car garage."), // near-copy of L1
 ];
 
 async function vectorIndex(embedder: Embedder): Promise<VectorIndex> {
@@ -105,11 +106,16 @@ describe("semanticSearch", () => {
     const ids = result.matches!.map((m) => m.listingId);
     expect(ids[0]).toBe("L1");
     expect(ids).not.toContain("L3"); // same description as L1
+    expect(ids).not.toContain("L7"); // near-copy of L1
     expect(ids).not.toContain("L4"); // Irvine, outside the filter
     expect(ids.length).toBeLessThanOrEqual(5);
     expect(result.text).toMatch(/^1\. L1 Example Ave/);
     expect(result.instruction).toMatch(/Why it matched/);
+    // Matches are nearest, not proof: the model must say so when the remarks don't show the wish.
+    expect(result.instruction).toMatch(/none of them shows? it/i);
     expect(deps.store.get("chat")?.filters.wishes).toContain("craftsman");
+    // The filters searched within, so an eval can check every match against them.
+    expect(result.saved?.cities?.[0].values).toEqual(["Pasadena"]);
   });
 
   it("gives the model the cleaned remarks, without contact details", async () => {
@@ -152,6 +158,25 @@ describe("semanticSearch", () => {
     expect(deps.store.get("chat")).toBeUndefined();
   });
 
+  it("searches on the rest of a mixed message, but has the model decline the sensitive part first", async () => {
+    const { deps, embedded } = await setup();
+    const result = await semanticSearch(deps, "chat", {
+      ...ask("craftsman bungalow"),
+      text: "a craftsman bungalow in a safe neighborhood in Pasadena",
+    });
+    expect(result.outcome).toBe("ok");
+    expect(result.declinedPart).toBe("safety");
+    expect(result.instruction).toMatch(/^First decline that part in one sentence: "I can't help with how safe an area is/);
+    expect(embedded).toEqual([["craftsman bungalow"]]);
+  });
+
+  it("checks the user's real message for a sensitive part when the plugin captured it", async () => {
+    const { deps } = await setup();
+    const result = await semanticSearch(deps, "chat", ask("craftsman bungalow"), "craftsman bungalow in Pasadena near lots of Christian families");
+    expect(result.declinedPart).toBe("religion");
+    expect(result.instruction).toMatch(/I can't help with searches based on religion/);
+  });
+
   it("also declines a sensitive wish saved earlier by the filter search", async () => {
     const { deps, embedded } = await setup();
     saveUpdate(deps, "chat", ask("safe neighborhood"));
@@ -187,7 +212,18 @@ describe("semanticSearch", () => {
     expect((await semanticSearch(vectorOnly.deps, "chat", wish)).matches!.map((m) => m.listingId)).not.toContain("L5");
     const merged = await semanticSearch(withKeywords.deps, "chat", wish);
     expect(merged.matches!.map((m) => m.listingId)).toContain("L5");
-    expect(merged.matches!.find((m) => m.listingId === "L5")!.score).toBeNull();
+    // A keyword hit that joins is still among the closest in meaning, so it has a score.
+    expect(merged.matches!.find((m) => m.listingId === "L5")!.score).toBeLessThan(0.3);
+  });
+
+  it("never lets keywords alone add a listing", async () => {
+    // "ZZ" matched the keywords but has no vector, so it is not near the description in meaning.
+    const { deps } = await setup({ minScore: 0, useKeywords: true }, ["ZZ", "L5"]);
+    const result = await semanticSearch(deps, "chat", ask("charming craftsman bungalow"));
+    expect(result.matches!.map((m) => m.listingId)).not.toContain("ZZ");
+    // When nothing passes the floor, keyword hits don't fill the list.
+    const strict = await setup({ minScore: 0.999, useKeywords: true }, ["L5"]);
+    expect((await semanticSearch(strict.deps, "chat", ask("charming craftsman bungalow"))).outcome).toBe("no_strong_match");
   });
 
   it("by default merges keyword hits and hides vector matches below the tuned floor", async () => {
@@ -196,7 +232,8 @@ describe("semanticSearch", () => {
     const result = await semanticSearch(deps, "chat", ask("charming craftsman bungalow with original woodwork and mountain views"));
     expect(queries.some((q) => q.sql.includes("MATCH("))).toBe(true);
     expect(result.matches!.map((m) => m.listingId)).toContain("L5");
-    for (const m of result.matches!) expect(m.score === null || m.score >= DEFAULT_MIN_SCORE).toBe(true);
+    // Above the floor, unless the keywords brought it in.
+    for (const m of result.matches!) expect(m.score >= DEFAULT_MIN_SCORE || m.listingId === "L5").toBe(true);
   });
 
   it("is unavailable when vectors are missing, from another model, or the embedder fails or hangs", async () => {

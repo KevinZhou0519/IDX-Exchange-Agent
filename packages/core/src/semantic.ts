@@ -4,9 +4,10 @@
 import { formatCard, type ListingRow } from "./cards.ts";
 import { checkedEmbed, type Embedder } from "./embedder.ts";
 import { stripContacts } from "./embedding-text.ts";
-import type { Outcome } from "./filters.ts";
+import type { Outcome, ResolvedFilters } from "./filters.ts";
 import { fuseRankings, rankByVector, type VectorIndex } from "./rank.ts";
 import { saveUpdate, type SearchDeps, type UpdateResult } from "./search.ts";
+import { similarRemarks } from "./relevance.ts";
 import { candidateIds, keywordRanking, listingsByIds } from "./sql.ts";
 import { sensitiveRequest, splitNegations, type SensitiveTopic } from "./wishes-text.ts";
 import type { Extraction } from "./filters.ts";
@@ -22,7 +23,11 @@ export const MATCH_REMARKS_CHARS = 600;
  * Fitting and non-fitting scores overlap, so it can't do more than that.
  */
 export const DEFAULT_MIN_SCORE = 0.6;
-/** Merging keyword hits tied on average and avoided the worst misses (exact terms like "solar"). */
+/**
+ * Keyword hits are merged in (they rescue exact terms like "solar"), but only
+ * for listings already among the closest in meaning: on their own, common words
+ * like "kitchen" filled the list with poor matches in the quality review.
+ */
 export const DEFAULT_USE_KEYWORDS = true;
 const DEFAULT_TIMEOUT_MS = 10_000;
 
@@ -35,16 +40,20 @@ export type SemanticDeps = SearchDeps & {
 
 export type SemanticOutcome = "ok" | "no_strong_match" | "no_candidates" | "needs_wishes" | "declined" | "unavailable";
 
-/** `score` is null for a listing only the keyword search found. */
-export type SemanticMatch = { listingId: string; card: string; remarks: string; score: number | null };
+/** `score` is the listing's similarity to the description (higher is closer). */
+export type SemanticMatch = { listingId: string; card: string; remarks: string; score: number };
 
 export type SemanticResult = {
   outcome: SemanticOutcome | Exclude<Outcome, "ok" | "needs_confirmation">;
   instruction: string;
   topic?: SensitiveTopic;
+  /** A sensitive part of the user's message that was left out of the search; the model declines it first. */
+  declinedPart?: SensitiveTopic;
   /** The update step's result when it needs the user (handled like update_search). */
   update?: UpdateResult;
   summary?: string;
+  /** The chat's saved filters the search ran within. */
+  saved?: ResolvedFilters;
   /** The positive part of the wishes that was matched. */
   matchedOn?: string;
   /** Negative wishes set aside, since descriptions can't match "no" or "not". */
@@ -57,13 +66,15 @@ export type SemanticResult = {
 const DECLINE: Record<SensitiveTopic, string> = {
   who_lives: "I can't help with who lives in an area. I can search by the home itself: style, size, features and price.",
   safety: "I can't help with how safe an area is. I can search by the home itself: style, size, features and price.",
-  religion: "I can't search by religion or places of worship. I can search by the home itself: style, size, features and price.",
-  income_source: "I can't filter by how a buyer pays, such as Section 8. I can search by the home itself: style, size, features and price.",
+  religion: "I can't help with searches based on religion or places of worship. I can search by the home itself: style, size, features and price.",
+  income_source: "I can't help with filtering by how a buyer pays, such as Section 8. I can search by the home itself: style, size, features and price.",
 };
 
 const ANSWER =
   "Send `text` as it is (the numbered cards). After each card add one line: Why it matched: \"<a short phrase copied " +
-  "exactly from that listing's `remarks`>\" that relates to `matchedOn`. Never quote remarks about who lives nearby, " +
+  "exactly from that listing's `remarks`>\" that relates to `matchedOn`. These are the nearest listings, not proof: if a " +
+  "listing's remarks don't show what `matchedOn` asks for, leave its line out, and if none of them shows it, say no " +
+  "listing clearly has it and these are the closest. Never quote remarks about who lives nearby, " +
   "families or kids, safety, schools or places of worship: pick another phrase, or leave the line out. Never say a " +
   "listing has something its card or remarks don't show. If fewer than 5 came back, say these were the only strong " +
   "matches. These are the top matches: if the user asks for more, ask them to describe it differently or change a filter.";
@@ -94,6 +105,20 @@ export async function semanticSearch(
   input: Extraction,
   realText?: string,
 ): Promise<SemanticResult> {
+  const result = await search(deps, sessionKey, input, realText);
+  // Backstop for a mixed message: the model left the sensitive part out of
+  // `wishes` but must still say it can't help with it.
+  const message = realText ?? (typeof input?.text === "string" ? input.text : "");
+  const declinedPart = result.outcome === "declined" ? null : sensitiveRequest(message);
+  if (!declinedPart) return result;
+  return {
+    ...result,
+    declinedPart,
+    instruction: `First decline that part in one sentence: "${DECLINE[declinedPart]}" Then: ${result.instruction}`,
+  };
+}
+
+async function search(deps: SemanticDeps, sessionKey: string, input: Extraction, realText?: string): Promise<SemanticResult> {
   const wishesIn = typeof input?.wishes === "string" ? input.wishes : "";
   const topicIn = sensitiveRequest(wishesIn);
   if (topicIn) return declined(topicIn);
@@ -113,7 +138,7 @@ export async function semanticSearch(
   if (topicSaved) return declined(topicSaved);
 
   const { positive, negative } = splitNegations(saved.wishes ?? "");
-  const base = { summary, ignored: negative };
+  const base = { summary, saved, ignored: negative };
   if (!positive) {
     return {
       ...base,
@@ -146,12 +171,13 @@ export async function semanticSearch(
   }
 
   const minScore = deps.options?.minScore ?? DEFAULT_MIN_SCORE;
-  const ranked = rankByVector(index, query, candidates, POOL).filter((r) => r.score >= minScore);
-  const scores = new Map(ranked.map((r) => [r.id, r.score]));
-  let order = ranked.map((r) => r.id);
-  if (deps.options?.useKeywords ?? DEFAULT_USE_KEYWORDS) {
+  const nearest = rankByVector(index, query, candidates, POOL);
+  const scores = new Map(nearest.map((r) => [r.id, r.score]));
+  let order = nearest.filter((r) => r.score >= minScore).map((r) => r.id);
+  // Nothing passing the floor means no strong match, whatever the keywords say.
+  if (order.length && (deps.options?.useKeywords ?? DEFAULT_USE_KEYWORDS)) {
     const hits = await deps.db.query<{ listing_id: string }>(keywordRanking(saved, positive, POOL));
-    order = fuseRankings([order, hits.map((h) => h.listing_id)]);
+    order = fuseRankings([order, hits.map((h) => h.listing_id).filter((id) => scores.has(id))]);
   }
 
   const matches: SemanticMatch[] = [];
@@ -162,15 +188,15 @@ export async function semanticSearch(
     for (const row of await deps.db.query<ListingRow & { L_ListingID: string }>(listingsByIds(wanted))) {
       if (!rows.has(row.L_ListingID)) rows.set(row.L_ListingID, row);
     }
-    const seenRemarks = new Set<string>();
+    const shown: string[] = [];
     for (const id of wanted) {
       const row = rows.get(id);
       if (!row) continue;
       const remarks = stripContacts(row.L_Remarks ?? "");
-      const key = remarks.toLowerCase();
-      if (seenRemarks.has(key)) continue;
-      seenRemarks.add(key);
-      matches.push({ listingId: id, card: formatCard(row, matches.length + 1), remarks: remarks.slice(0, MATCH_REMARKS_CHARS), score: scores.get(id) ?? null });
+      // The same home listed twice, or a near-copy, is shown once.
+      if (shown.some((earlier) => similarRemarks(earlier, remarks))) continue;
+      shown.push(remarks);
+      matches.push({ listingId: id, card: formatCard(row, matches.length + 1), remarks: remarks.slice(0, MATCH_REMARKS_CHARS), score: scores.get(id)! });
       if (matches.length === SEMANTIC_RESULTS) break;
     }
   }

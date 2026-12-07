@@ -26,7 +26,8 @@ const PEOPLE = String.raw`(?:neighbou?rhoods?|areas?|communit(?:y|ies)|people|fa
 const TOPICS: [SensitiveTopic, RegExp[]][] = [
   ["religion", [
     /\b(?:christian|jewish|muslim|catholic|hindu|buddhist|mormon|sikh)s?\b/i,
-    /\b(?:near|close to|walk(?:ing)?(?: distance)? to|by)\s+(?:a |the )?(?:church(?:es)?|mosques?|synagogues?|temples?)\b/i,
+    // Not a place named after one: Temple City, Church St.
+    /\b(?:near|close to|walk(?:ing)?(?: distance)? to|by)\s+(?:a |the )?(?:church(?:es)?|mosques?|synagogues?|temples?)\b(?!\s+(?:city|st|street|rd|road|ave|avenue|blvd|dr|drive|ln|lane|way)\b)/i,
   ]],
   ["who_lives", [
     /\bfamily[- ]friendly\b/i,
