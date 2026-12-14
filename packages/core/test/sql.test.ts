@@ -83,6 +83,10 @@ describe("listing queries", () => {
     expect(q.params.slice(-2)).toEqual([5, 10]);
   });
 
+  it("selects each card's listing ID, so the cards shown can be remembered", () => {
+    expect(listingsPage(handbook, 1).sql).toMatch(/^SELECT .*\bL_ListingID\b.* FROM rets_property/);
+  });
+
   it("counts by type, city and beds", () => {
     expect(facetCounts(handbook, "type").sql).toMatch(/GROUP BY L_Type_ ORDER BY total DESC$/);
     expect(facetCounts(handbook, "city").sql).toMatch(/GROUP BY L_City ORDER BY total DESC LIMIT 5$/);

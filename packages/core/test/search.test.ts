@@ -13,7 +13,8 @@ import {
 } from "../src/index.ts";
 import { fixtureVocab } from "./fixtures/vocab.ts";
 
-const listing = (address: string, price: number): ListingRow => ({
+const listing = (address: string, price: number, id = address): ListingRow => ({
+  L_ListingID: id,
   L_Address: address,
   L_City: "Irvine",
   L_Zip: "92618",
@@ -52,7 +53,7 @@ function deps(total: number) {
       queries.push(q);
       if (q.sql.includes("FROM california_sold")) return [sale] as T[];
       const offset = Number(q.params.at(-1));
-      const rows = Array.from({ length: total }, (_, i) => listing(`${i + 1} Main St`, 900_000 + i));
+      const rows = Array.from({ length: total }, (_, i) => listing(`${i + 1} Main St`, 900_000 + i, `L${i + 1}`));
       return rows.slice(offset, offset + 5) as T[];
     },
     close: async () => {},
@@ -250,5 +251,52 @@ describe("showSoldComps", () => {
     const comps = await showSoldComps(d, "chat-new");
     expect(comps.summary).toBeNull();
     expect(comps.text).toMatch(/what you're looking for/);
+  });
+});
+
+describe("cards shown", () => {
+  const earlier = [{ n: 1, listingId: "EARLIER" }];
+
+  it("updateSearch saves the cards it shows, numbered as printed", async () => {
+    const { deps: d } = deps(3);
+    await updateSearch(d, "chat-a", { text: "homes in Irvine", attempt: 1, cities: [irvine] });
+    expect(d.store.getShown("chat-a")).toEqual([
+      { n: 1, listingId: "L1" },
+      { n: 2, listingId: "L2" },
+      { n: 3, listingId: "L3" },
+    ]);
+  });
+
+  it("showListings saves the page it shows, with the numbers on the cards", async () => {
+    const { deps: d } = deps(7);
+    await updateSearch(d, "chat-a", { text: "homes in Irvine", attempt: 1, cities: [irvine] });
+    await showListings(d, "chat-a", 2);
+    expect(d.store.getShown("chat-a")).toEqual([
+      { n: 6, listingId: "L6" },
+      { n: 7, listingId: "L7" },
+    ]);
+  });
+
+  it("a page past the end keeps the last cards shown", async () => {
+    const { deps: d } = deps(7);
+    await updateSearch(d, "chat-a", { text: "homes in Irvine", attempt: 1, cities: [irvine] });
+    await showListings(d, "chat-a", 2);
+    await showListings(d, "chat-a", 3);
+    expect(d.store.getShown("chat-a").map((c) => c.n)).toEqual([6, 7]);
+  });
+
+  it("asking a question keeps the last cards shown", async () => {
+    const { deps: d } = deps(723);
+    d.store.saveShown("chat-a", earlier);
+    await updateSearch(d, "chat-a", { text: "homes in Irvine", attempt: 1, cities: [irvine] });
+    expect(d.store.getShown("chat-a")).toEqual(earlier);
+  });
+
+  it("sold comps are not for sale, so they are never saved as shown", async () => {
+    const { deps: d } = deps(3);
+    await updateSearch(d, "chat-a", { text: "homes in Irvine", attempt: 1, cities: [irvine] });
+    d.store.saveShown("chat-a", earlier);
+    await showSoldComps(d, "chat-a");
+    expect(d.store.getShown("chat-a")).toEqual(earlier);
   });
 });

@@ -14,7 +14,7 @@ export type Facet = "city" | "price" | "type" | "beds";
 const LISTING_COLUMNS = [
   "L_Address", "L_City", "L_Zip", "L_SystemPrice", "L_Keyword2", "LM_Dec_3", "LM_Int2_3",
   "AssociationFee", "PoolPrivateYN", "ViewYN", "PhotoCount", "DaysOnMarket", "YearBuilt",
-  "L_DisplayId", "PreviousListPrice", "L_Remarks",
+  "L_DisplayId", "PreviousListPrice", "L_Remarks", "L_ListingID",
 ].join(", ");
 
 const SOLD_COLUMNS = [
@@ -115,7 +115,7 @@ export function keywordRanking(f: ResolvedFilters, text: string, limit: number):
 export function listingsByIds(ids: string[]): Sql {
   if (!ids.length) throw new Error("listingsByIds needs at least one ID.");
   return {
-    sql: `SELECT ${LISTING_COLUMNS}, L_ListingID FROM rets_property WHERE L_ListingID IN (${placeholders(ids.length)}) ORDER BY id`,
+    sql: `SELECT ${LISTING_COLUMNS} FROM rets_property WHERE L_ListingID IN (${placeholders(ids.length)}) ORDER BY id`,
     params: ids,
   };
 }

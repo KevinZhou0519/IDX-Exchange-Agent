@@ -2,7 +2,7 @@ import { createMemoryStore, fakeEmbedder, type Counter, type Db, type ListingRow
 import { fixtureVocab } from "../../core/test/fixtures/vocab.ts";
 
 const row = (n: number): ListingRow => ({
-  L_Address: `${n} Main St`, L_City: "Irvine", L_Zip: "92618", L_SystemPrice: 900_000 + n, L_Keyword2: 3,
+  L_ListingID: `L${n}`, L_Address: `${n} Main St`, L_City: "Irvine", L_Zip: "92618", L_SystemPrice: 900_000 + n, L_Keyword2: 3,
   LM_Dec_3: "2.0", LM_Int2_3: 1500, AssociationFee: null, PoolPrivateYN: null, ViewYN: null, PhotoCount: 10,
   DaysOnMarket: 5, YearBuilt: 2000, L_DisplayId: String(n), PreviousListPrice: null, L_Remarks: null,
 });

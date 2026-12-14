@@ -222,6 +222,7 @@ async function search(deps: SemanticDeps, sessionKey: string, input: Extraction,
         `No listing is a close match for "${positive}" with these filters (${summary}). Say so, and offer to describe it differently or loosen a filter.`,
     };
   }
+  deps.store.saveShown(sessionKey, matches.map((m, i) => ({ n: i + 1, listingId: m.listingId })));
   return {
     ...base,
     outcome: "ok",

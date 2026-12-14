@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { formatCard, formatComps, formatPage, summarizeComps, type ListingRow, type SoldRow } from "../src/index.ts";
 
 const listing: ListingRow = {
+  L_ListingID: "L100",
   L_Address: "100 Example Way",
   L_City: "Irvine",
   L_Zip: "92618",

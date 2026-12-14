@@ -7,6 +7,7 @@ import { PAGE_SIZE } from "./sql.ts";
 type Num = number | string | null;
 
 export type ListingRow = {
+  L_ListingID: string | null;
   L_Address: string | null;
   L_City: string | null;
   L_Zip: string | null;

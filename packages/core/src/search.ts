@@ -20,10 +20,14 @@ export type UpdateResult = ResolveResult & { saved: ResolvedFilters; next?: Next
 
 const NO_SEARCH = "There's no current search yet. Tell me what you're looking for (a city, budget or type of home).";
 
-async function pageText(deps: SearchDeps, filters: ResolvedFilters, page: number, total: number): Promise<string> {
+/** One page of cards; the cards it shows become the chat's last cards shown. */
+async function pageText(deps: SearchDeps, sessionKey: string, filters: ResolvedFilters, page: number, total: number): Promise<string> {
   if (total === 0) return "No listings match the current search.";
   if ((page - 1) * PAGE_SIZE >= total) return `No more results — that was all ${total}.`;
   const rows = await deps.db.query<ListingRow>(listingsPage(filters, page));
+  const first = (page - 1) * PAGE_SIZE + 1;
+  const shown = rows.flatMap((row, i) => (row.L_ListingID ? [{ n: first + i, listingId: row.L_ListingID }] : []));
+  if (shown.length) deps.store.saveShown(sessionKey, shown);
   return formatPage(rows, page, total);
 }
 
@@ -64,7 +68,7 @@ export async function updateSearch(
   const { outcome, saved } = result;
   if (outcome === "ok" || outcome === "needs_confirmation") {
     result.next = await planNext(saved, deps.counter);
-    if (result.next.action === "show") result.text = await pageText(deps, saved, 1, result.next.total);
+    if (result.next.action === "show") result.text = await pageText(deps, sessionKey, saved, 1, result.next.total);
   }
   return result;
 }
@@ -80,7 +84,7 @@ export async function showListings(
   if (!saved) return { total: 0, text: NO_SEARCH };
   deps.store.save(sessionKey, saved.filters); // activity keeps the search alive
   const total = await deps.counter.count(saved.filters);
-  return { total, text: await pageText(deps, saved.filters, page, total) };
+  return { total, text: await pageText(deps, sessionKey, saved.filters, page, total) };
 }
 
 export async function showSoldComps(
