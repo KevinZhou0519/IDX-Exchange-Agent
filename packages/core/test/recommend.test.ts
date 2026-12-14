@@ -163,6 +163,14 @@ describe("recommend", () => {
     ]);
   });
 
+  it("tells the model how to quote descriptions and to give only the price check when that is all they asked", async () => {
+    const { deps } = setup([TARGET, home("P1")]);
+    const { instruction } = await recommend(deps, "chat", { listing: "1" });
+    expect(instruction).toMatch(/copied exactly from that listing's `remarks`/);
+    expect(instruction).toMatch(/Never quote remarks about who lives nearby/);
+    expect(instruction).toMatch(/only whether .* priced fairly.*only `priceCheckText`/);
+  });
+
   it("adds a price check, written out in code", async () => {
     const { deps } = setup([{ ...TARGET, L_SystemPrice: 795_000 }, home("K1")]);
     const result = await recommend(deps, "chat", { listing: "1" });

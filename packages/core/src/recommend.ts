@@ -295,7 +295,10 @@ async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unkn
     instruction: [
       `Start with one line: "Homes like ${address}:". Then send \`text\` exactly as it is, with each card's "Similar because" line.`,
       ...notes,
+      "You may add under a card one short phrase copied exactly from that listing's `remarks` that shows what it shares with " +
+        `${address}. Never quote remarks about who lives nearby, families or kids, safety, schools or places of worship.`,
       "Then give `priceCheckText` word for word. Never call a price high, low, a good deal or what it is worth, and never suggest an offer.",
+      "If the user asked only whether the home is priced fairly, give only `priceCheckText`, then offer to show similar homes.",
     ].join(" "),
   };
 }

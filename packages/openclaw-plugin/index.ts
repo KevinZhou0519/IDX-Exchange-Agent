@@ -21,6 +21,7 @@ import {
   indexFromStore,
   loadVocabulary,
   marketReport,
+  recommend,
   semanticSearch,
   showListings,
   showSoldComps,
@@ -76,6 +77,19 @@ const SEMANTIC_DESCRIPTION = [
   "Not for what similar homes sold for (show_sold_comps) or market questions (market_report).",
   "Never put who lives in an area, safety, religion, schools' students or how a buyer pays in `wishes`: decline that part instead.",
 ].join(" ");
+
+const RECOMMEND_DESCRIPTION = [
+  "Homes for sale most like one listing (\"more like the second one\", \"anything similar to MLS# 123456789?\", \"homes like 12 Example Ln, Irvine\"),",
+  "scored on price, beds, city, size and how alike the descriptions read, plus a price check of that listing against similar sold homes",
+  "(also for \"is it priced fairly?\"). Put in `listing` the card number shown, its MLS# or its address.",
+  "Not for a new search by filters (update_search) or by description (mls_semantic_search),",
+  "and not for what homes like the search sold for (show_sold_comps).",
+].join(" ");
+
+const RecommendSchema = Type.Object(
+  { listing: Type.String({ description: "The card number shown (\"2\"), an MLS number, or an address" }) },
+  { additionalProperties: false },
+);
 
 /** Evaluation runs only (scripts/eval-*.ts). Unset by default, so user messages are never written to disk. */
 function logForEval(tool: string, sessionKey: string, params: unknown, details: unknown) {
@@ -244,11 +258,31 @@ export function createTools(deps: SemanticDeps, sessionKey: string | undefined, 
         });
       },
     },
+    mls_recommend: {
+      name: "mls_recommend",
+      label: "Similar homes",
+      description: RECOMMEND_DESCRIPTION,
+      parameters: RecommendSchema,
+      async execute(_toolCallId: string, params: { listing: string }) {
+        return guarded(sessionKey, async (key) => {
+          // Code Mode does not enforce the schema; recommend() checks the input itself.
+          const result = await recommend(deps, key, params, messages?.latest(key));
+          logForEval("mls_recommend", key, params, result);
+          const { outcome, target, text, priceCheck, priceCheckText, candidates, declinedPart, factsOnly, instruction } = result;
+          // The model needs each card's reasons and remarks, matched to the card number.
+          const matches = result.matches?.map((m, i) => ({ n: i + 1, because: m.because, remarks: m.remarks }));
+          return textResult(
+            JSON.stringify({ outcome, target, text, matches, priceCheck, priceCheckText, candidates, declinedPart, factsOnly, instruction }),
+            result,
+          );
+        });
+      },
+    },
   };
 }
 
 export type IdxTools = ReturnType<typeof createTools>;
-const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search"] as const;
+const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend"] as const;
 
 /**
  * Loads the listing vectors the first time a search by description needs them,
