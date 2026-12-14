@@ -4,6 +4,7 @@
 import type { Db } from "./db.ts";
 import { activeByType, citySales, dataWindow, type MarketSaleRow } from "./market-sql.ts";
 import { matchCity } from "./match.ts";
+import { median } from "./median.ts";
 import type { SearchDeps } from "./search.ts";
 
 /** Sale ÷ asking outside this range is a typo (a price entered wrong), not a deal. */
@@ -63,13 +64,6 @@ const MONTH_NAMES = [
 ];
 
 const round = (n: number, digits = 0) => Number(n.toFixed(digits));
-
-function median(values: number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
 
 const share = (hits: number, of: number) => (of ? round((100 * hits) / of, 1) : null);
 const positive = (n: number | null): n is number => n !== null && n > 0;

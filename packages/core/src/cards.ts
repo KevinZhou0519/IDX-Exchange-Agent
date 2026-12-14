@@ -2,6 +2,7 @@
 // headers and a sold-comps summary. mysql2 returns DECIMAL columns as
 // strings, so numeric fields accept number | string | null.
 import { stripContacts } from "./embedding-text.ts";
+import { median } from "./median.ts";
 import { PAGE_SIZE } from "./sql.ts";
 
 type Num = number | string | null;
@@ -100,13 +101,6 @@ export function formatPage(rows: ListingRow[], page: number, total: number): str
   const last = Math.min(first + PAGE_SIZE - 1, total);
   const cards = rows.map((row, i) => formatCard(row, first + i));
   return [`Showing ${first}–${last} of ${total}`, ...cards].join("\n\n");
-}
-
-function median(values: number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
 export function summarizeComps(rows: SoldRow[]): CompsSummary {
