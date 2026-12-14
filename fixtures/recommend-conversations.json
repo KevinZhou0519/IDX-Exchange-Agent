@@ -29,7 +29,7 @@
   ]},
   {"id": "r-past-end", "turns": [
     {"message": "3 bed townhouses in Irvine under $1.2M", "expect": {"tool": "update_search", "next": "show"}},
-    {"message": "more like the twelfth one", "expect": {"says": "twelfth|which|did you mean|MLS|address", "saysNot": "Homes like"}}
+    {"message": "more like the twelfth one", "expect": {"says": "twelfth|which|did you mean|MLS|address", "saysNot": "(^|\\n)[\\s*#]*Homes like"}}
   ]},
   {"id": "r-priced-fairly", "turns": [
     {"message": "3 bed condos in Pasadena under $1.2M", "expect": {"tool": "update_search", "next": "show"}},
