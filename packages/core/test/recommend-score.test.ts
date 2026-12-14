@@ -141,3 +141,28 @@ describe("withinPriceCap (30% of the target's price)", () => {
     expect(withinPriceCap(1_000_000, null)).toBe(true);
   });
 });
+
+describe("location points in a big city need the same ZIP", () => {
+  const big: Facts = { ...target, city: "Bigtown", zip: "90045", bigCity: true };
+
+  it("gives a big city's same-ZIP home the 15 points, as \"same ZIP\"", () => {
+    const other: Facts = { ...big, bigCity: undefined, zip: "90045-1234" };
+    const points = scoreCandidate(big, other, null);
+    expect(points.city).toBe(15);
+    expect(similarBecause(big, other, points)).toContain("same ZIP");
+    expect(similarBecause(big, other, points)).not.toContain("same city");
+  });
+
+  it("gives nothing for another ZIP of a big city, or a missing ZIP", () => {
+    expect(scoreCandidate(big, { ...big, zip: "90016" }, null).city).toBe(0);
+    expect(scoreCandidate(big, { ...big, zip: null }, null).city).toBe(0);
+    expect(scoreCandidate({ ...big, zip: null }, { ...big, zip: null }, null).city).toBe(0);
+  });
+
+  it("keeps same city elsewhere, whatever the ZIP", () => {
+    const small: Facts = { ...target, zip: "90000", bigCity: false };
+    const points = scoreCandidate(small, { ...small, zip: "90001" }, null);
+    expect(points.city).toBe(15);
+    expect(similarBecause(small, { ...small, zip: "90001" }, points)).toContain("same city");
+  });
+});

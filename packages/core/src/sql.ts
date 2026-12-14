@@ -134,7 +134,7 @@ export function targetByMls(mls: string): Sql {
 
 /** Every other active listing of a type (any type when null), with only the facts scoring uses. */
 export function recommendCandidates(type: string | null, excludeId: string): Sql {
-  const columns = "L_ListingID, L_Address, L_City, L_SystemPrice, L_Keyword2, LM_Int2_3";
+  const columns = "L_ListingID, L_Address, L_City, L_Zip, L_SystemPrice, L_Keyword2, LM_Int2_3";
   return type === null
     ? { sql: `SELECT ${columns} FROM rets_property WHERE L_ListingID <> ?`, params: [excludeId] }
     : { sql: `SELECT ${columns} FROM rets_property WHERE L_Type_ = ? AND L_ListingID <> ?`, params: [type, excludeId] };

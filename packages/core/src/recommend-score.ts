@@ -2,7 +2,15 @@
 // (price, beds, city, size) and 40 for how alike the descriptions are.
 // Pure functions: the listings come in, the points go out.
 
-export type Facts = { price: number | null; beds: number | null; sqft: number | null; city: string | null };
+export type Facts = {
+  price: number | null;
+  beds: number | null;
+  sqft: number | null;
+  city: string | null;
+  zip?: string | null;
+  /** Set on the target: its city is big enough that the same place means the same ZIP. */
+  bigCity?: boolean;
+};
 
 export type Points = { price: number; beds: number; city: number; sqft: number; description: number; total: number };
 
@@ -34,6 +42,10 @@ const SIMILAR_DESCRIPTION = 20;
 const known = (n: number | null): n is number => n !== null && Number.isFinite(n) && n > 0;
 const oneDecimal = (n: number) => Math.round(n * 10) / 10;
 const sameCity = (a: string | null, b: string | null) => !!a?.trim() && a.trim().toLowerCase() === b?.trim().toLowerCase();
+const zip5 = (zip: string | null | undefined) => (zip ?? "").trim().slice(0, 5);
+const sameZip = (a: string | null | undefined, b: string | null | undefined) => /^\d{5}$/.test(zip5(a)) && zip5(a) === zip5(b);
+/** Same city; in a big city (Los Angeles spans very different areas) also the same ZIP. */
+const samePlace = (target: Facts, other: Facts) => sameCity(target.city, other.city) && (!target.bigCity || sameZip(target.zip, other.zip));
 
 function step<T extends number>(steps: [T, number][], fits: (limit: T) => boolean): number {
   return steps.find(([limit]) => fits(limit))?.[1] ?? 0;
@@ -72,7 +84,7 @@ export function descriptionPoints(cosine: number | null): number {
 export function scoreCandidate(target: Facts, other: Facts, cosine: number | null): Points {
   const price = pricePoints(target.price, other.price);
   const beds = known(target.beds) && target.beds === other.beds ? BEDS_POINTS : 0;
-  const city = sameCity(target.city, other.city) ? CITY_POINTS : 0;
+  const city = samePlace(target, other) ? CITY_POINTS : 0;
   const sqft = sizePoints(target.sqft, other.sqft);
   const description = descriptionPoints(cosine);
   return { price, beds, city, sqft, description, total: oneDecimal(price + beds + city + sqft + description) };
@@ -81,7 +93,7 @@ export function scoreCandidate(target: Facts, other: Facts, cosine: number | nul
 /** The rules that scored, in plain words, for the "Similar because" line. */
 export function similarBecause(target: Facts, other: Facts, points: Points): string[] {
   const reasons: string[] = [];
-  if (points.city) reasons.push("same city");
+  if (points.city) reasons.push(target.bigCity ? "same ZIP" : "same city");
   if (points.beds) reasons.push(`${other.beds} ${other.beds === 1 ? "bed" : "beds"}`);
   const priceStep = PRICE_STEPS.find(([, p]) => p === points.price);
   if (points.price && priceStep) reasons.push(`price within ${priceStep[0]}%`);

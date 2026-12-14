@@ -163,7 +163,10 @@ export type RecommendResult = {
   factsOnly?: boolean;
 };
 
-type CandidateRow = Pick<ListingRow, "L_Address" | "L_City" | "L_SystemPrice" | "L_Keyword2" | "LM_Int2_3"> & { L_ListingID: string };
+type CandidateRow = Pick<ListingRow, "L_Address" | "L_City" | "L_Zip" | "L_SystemPrice" | "L_Keyword2" | "LM_Int2_3"> & { L_ListingID: string };
+
+/** Cities with at least this many listings span very different areas, so the same place means the same ZIP. */
+export const BIG_CITY_LISTINGS = 1000;
 
 const numberOf = (v: number | string | null | undefined): number | null => {
   const n = v === null || v === undefined || v === "" ? NaN : Number(v);
@@ -173,7 +176,7 @@ const key = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
 const dollars = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 function factsOf(row: CandidateRow): Facts {
-  return { price: numberOf(row.L_SystemPrice), beds: numberOf(row.L_Keyword2), sqft: numberOf(row.LM_Int2_3), city: row.L_City };
+  return { price: numberOf(row.L_SystemPrice), beds: numberOf(row.L_Keyword2), sqft: numberOf(row.LM_Int2_3), city: row.L_City, zip: row.L_Zip };
 }
 
 /** Every dataset spelling of the target's city ("29 Palms" and "Twentynine Palms"). */
@@ -235,7 +238,8 @@ function rank(deps: RecommendDeps, target: TargetRow, rows: CandidateRow[], name
   const index = deps.vectors();
   const targetVector = index ? vectorOf(index, target.L_ListingID) : null;
   const sameCity = new Set(names.map(key));
-  const targetFacts = factsOf(target);
+  const listings = deps.vocab.cities.filter((c) => names.includes(c.name)).reduce((sum, c) => sum + c.activeListings, 0);
+  const targetFacts = { ...factsOf(target), bigCity: listings >= BIG_CITY_LISTINGS };
   const targetPlace = `${key(target.L_Address)}|${key(target.L_City)}`;
   const seen = new Set<string>();
   const scored: { row: CandidateRow; points: Points; facts: Facts; withinCap: boolean }[] = [];
@@ -257,7 +261,7 @@ function rank(deps: RecommendDeps, target: TargetRow, rows: CandidateRow[], name
       b.points.description - a.points.description ||
       (a.row.L_ListingID < b.row.L_ListingID ? -1 : a.row.L_ListingID > b.row.L_ListingID ? 1 : 0),
   );
-  return { scored, factsOnly: !targetVector };
+  return { scored, factsOnly: !targetVector, targetFacts };
 }
 
 /**
@@ -294,7 +298,7 @@ async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unkn
   const summary = { listingId: target.L_ListingID, address, city, mls: target.L_DisplayId ?? "" };
 
   const rows = await deps.db.query<CandidateRow>(recommendCandidates(target.L_Type_ || null, target.L_ListingID));
-  const { scored, factsOnly } = rank(deps, target, rows, names);
+  const { scored, factsOnly, targetFacts } = rank(deps, target, rows, names);
   const pool = scored.slice(0, CARD_POOL);
   const cards = pool.length ? await deps.db.query<ListingRow & { L_ListingID: string }>(listingsByIds(pool.map((s) => s.row.L_ListingID))) : [];
   const cardOf = new Map(cards.map((c) => [c.L_ListingID, c]));
@@ -307,7 +311,7 @@ async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unkn
     const remarks = stripContacts(card.L_Remarks ?? "");
     if (texts.some((earlier) => similarRemarks(earlier, remarks))) continue; // the target relisted, or a near-copy shown already
     texts.push(remarks);
-    const because = similarBecause(factsOf(target), facts, points);
+    const because = similarBecause(targetFacts, facts, points);
     matches.push({
       listingId: row.L_ListingID,
       card: `${formatCard(card, matches.length + 1)}\n   Similar because: ${because.join(", ") || "the closest available"}`,

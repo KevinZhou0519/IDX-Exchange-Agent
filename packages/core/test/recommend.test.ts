@@ -300,3 +300,19 @@ describe("recommend keeps to 30% of the target's price when it can", () => {
     expect(ids(await recommend(deps, "chat", { listing: "1" }))).toEqual(["S1", "S2", "S0", "S9"]);
   });
 });
+
+describe("recommend in a big city", () => {
+  it("counts the same ZIP, not just the same city, as the same place", async () => {
+    const target = { ...TARGET, L_City: "Los Angeles", L_Zip: "90045" };
+    const { deps } = setup([target, home("Z1", { L_City: "Los Angeles", L_Zip: "90045" }), home("Z2", { L_City: "Los Angeles", L_Zip: "90016" })]);
+    const result = await recommend(deps, "chat", { listing: "1" });
+    expect(result.matches!.map((m) => [m.listingId, m.points.city])).toEqual([["Z1", 15], ["Z2", 0]]);
+    expect(result.matches![0].because[0]).toBe("same ZIP");
+  });
+
+  it("keeps same city in a smaller city", async () => {
+    const target = { ...TARGET, L_City: "Irvine", L_Zip: "92618" };
+    const { deps } = setup([target, home("Z3", { L_City: "Irvine", L_Zip: "92620" })]);
+    expect((await recommend(deps, "chat", { listing: "1" })).matches![0].because[0]).toBe("same city");
+  });
+});
