@@ -7,7 +7,7 @@ import { dateName, windowOf } from "./market.ts";
 import { matchCity } from "./match.ts";
 import { priceCheck, sizeBand, type PriceCheck } from "./price-check.ts";
 import { vectorOf, type VectorIndex } from "./rank.ts";
-import { scoreCandidate, similarBecause, type Facts, type Points } from "./recommend-score.ts";
+import { scoreCandidate, similarBecause, withinPriceCap, type Facts, type Points } from "./recommend-score.ts";
 import { similarRemarks } from "./relevance.ts";
 import type { SearchDeps } from "./search.ts";
 import { declineFirst } from "./semantic.ts";
@@ -230,7 +230,7 @@ async function checkPrice(deps: RecommendDeps, target: TargetRow, names: string[
   return priceCheck({ price, sqft }, sales, window);
 }
 
-/** The best-scoring candidates, best first: total points, then description points, then ID. */
+/** The best-scoring candidates, best first: within the price cap, then total points, description points, ID. */
 function rank(deps: RecommendDeps, target: TargetRow, rows: CandidateRow[], names: string[]) {
   const index = deps.vectors();
   const targetVector = index ? vectorOf(index, target.L_ListingID) : null;
@@ -238,7 +238,7 @@ function rank(deps: RecommendDeps, target: TargetRow, rows: CandidateRow[], name
   const targetFacts = factsOf(target);
   const targetPlace = `${key(target.L_Address)}|${key(target.L_City)}`;
   const seen = new Set<string>();
-  const scored: { row: CandidateRow; points: Points; facts: Facts }[] = [];
+  const scored: { row: CandidateRow; points: Points; facts: Facts; withinCap: boolean }[] = [];
   for (const row of rows) {
     if (seen.has(row.L_ListingID)) continue; // a listing stored twice
     seen.add(row.L_ListingID);
@@ -248,10 +248,11 @@ function rank(deps: RecommendDeps, target: TargetRow, rows: CandidateRow[], name
     if (sameCity.has(key(facts.city))) facts.city = target.L_City;
     const vector = targetVector && index ? vectorOf(index, row.L_ListingID) : null;
     const cosine = targetVector && vector ? dot(targetVector, vector) : null;
-    scored.push({ row, facts, points: scoreCandidate(targetFacts, facts, cosine) });
+    scored.push({ row, facts, points: scoreCandidate(targetFacts, facts, cosine), withinCap: withinPriceCap(targetFacts.price, facts.price) });
   }
   scored.sort(
     (a, b) =>
+      Number(b.withinCap) - Number(a.withinCap) ||
       b.points.total - a.points.total ||
       b.points.description - a.points.description ||
       (a.row.L_ListingID < b.row.L_ListingID ? -1 : a.row.L_ListingID > b.row.L_ListingID ? 1 : 0),

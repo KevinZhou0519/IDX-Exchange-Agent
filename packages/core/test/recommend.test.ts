@@ -100,7 +100,7 @@ describe("recommend", () => {
     const { deps } = setup([
       TARGET,
       home("B1", { cosine: 0.875 }), // 60 + 20 = 80
-      home("B2", { L_SystemPrice: 2_000_000, cosine: 0.95 }), // 40 + 40 = 80
+      home("B2", { L_SystemPrice: 1_280_000, cosine: 0.95 }), // 28% away: 0 price points, within the cap; 40 + 40 = 80
     ]);
     const result = await recommend(deps, "chat", { listing: "1" });
     expect(result.matches!.map((m) => m.points.total)).toEqual([80, 80]);
@@ -283,5 +283,20 @@ describe("recommend uses the card number the user said", () => {
     const { deps } = setup([TARGET, home("Q1")]);
     const result = await recommend(deps, "chat", { listing: TARGET.L_DisplayId!, text: "like the second one, MLS# " + TARGET.L_DisplayId });
     expect(result.target?.listingId).toBe("T1");
+  });
+});
+
+describe("recommend keeps to 30% of the target's price when it can", () => {
+  const near = (id: string) => home(id, { L_SystemPrice: 1_200_000 }); // 5 + 15 + 15 + 10 + 0 = 45
+  const cheapAlike = (id: string) => home(id, { L_SystemPrice: 500_000, cosine: 0.95 }); // 0 + 15 + 15 + 10 + 40 = 80
+
+  it("leaves out a higher-scoring home at half the price when 5 are within 30%", async () => {
+    const { deps } = setup([TARGET, cheapAlike("R0"), ...["R1", "R2", "R3", "R4", "R5"].map(near)]);
+    expect(ids(await recommend(deps, "chat", { listing: "1" }))).toEqual(["R1", "R2", "R3", "R4", "R5"]);
+  });
+
+  it("fills the rest by score when fewer than 5 are within 30%", async () => {
+    const { deps } = setup([TARGET, cheapAlike("S0"), cheapAlike("S9"), near("S1"), near("S2")]);
+    expect(ids(await recommend(deps, "chat", { listing: "1" }))).toEqual(["S1", "S2", "S0", "S9"]);
   });
 });

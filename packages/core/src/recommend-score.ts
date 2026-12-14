@@ -45,6 +45,19 @@ export function pricePoints(target: number | null, other: number | null): number
   return step(PRICE_STEPS, (percent) => Math.abs(other - target) * 100 <= percent * target);
 }
 
+/**
+ * Candidates further than this from the target's price come after every one
+ * within it: on review, a luxury condo's list filled with condos at half its
+ * price, which scored on beds, city and size alone.
+ */
+export const PRICE_CAP_PCT = 30;
+
+/** True when `other` is within PRICE_CAP_PCT of the target's price, or either price is missing. */
+export function withinPriceCap(target: number | null, other: number | null): boolean {
+  if (!known(target) || !known(other)) return true;
+  return Math.abs(other - target) * 100 <= PRICE_CAP_PCT * target;
+}
+
 export function sizePoints(target: number | null, other: number | null): number {
   if (!known(target) || !known(other)) return 0;
   return step(SIZE_STEPS, (sqft) => Math.abs(other - target) <= sqft);

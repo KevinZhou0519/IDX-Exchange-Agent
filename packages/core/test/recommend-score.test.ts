@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   DESCRIPTION_CEIL,
   DESCRIPTION_FLOOR,
+  PRICE_CAP_PCT,
   descriptionPoints,
   pricePoints,
   scoreCandidate,
   similarBecause,
   sizePoints,
+  withinPriceCap,
   type Facts,
 } from "../src/index.ts";
 
@@ -120,5 +122,22 @@ describe("similarBecause", () => {
     const other: Facts = { price: null, beds: null, sqft: null, city: null };
     expect(similarBecause(target, other, scoreCandidate(target, other, 0.874))).toEqual([]);
     expect(similarBecause(target, other, scoreCandidate(target, other, 0.875))).toEqual(["similar description"]);
+  });
+});
+
+describe("withinPriceCap (30% of the target's price)", () => {
+  it.each([
+    [1_300_000, true],
+    [1_300_001, false],
+    [700_000, true],
+    [699_999, false],
+  ])("1,000,000 vs %i → %s", (other, within) => {
+    expect(PRICE_CAP_PCT).toBe(30);
+    expect(withinPriceCap(1_000_000, other)).toBe(within);
+  });
+
+  it("puts no cap on a missing price", () => {
+    expect(withinPriceCap(null, 2_000_000)).toBe(true);
+    expect(withinPriceCap(1_000_000, null)).toBe(true);
   });
 });
