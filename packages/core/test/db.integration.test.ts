@@ -32,6 +32,10 @@ import {
   type ListingRow,
   type ResolvedFilters,
   type SoldRow,
+  targetByAddress,
+  targetById,
+  targetByMls,
+  type TargetRow,
 } from "../src/index.ts";
 
 const db = createDb();
@@ -257,5 +261,20 @@ describe.skipIf(!available)("semantic search queries on the real data", () => {
     const ranked = await db.query<{ listing_id: string }>(keywordRanking({ sources: {} }, "ocean view", 50));
     expect(ranked).toHaveLength(50);
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
+
+describe.skipIf(!available)("target lookup on the real data", () => {
+  it("finds a live listing by its ID, its MLS number and its street and city", async () => {
+    const [sample] = await db.query<TargetRow>({
+      sql: "SELECT L_ListingID, L_DisplayId, L_Address, L_City, L_Type_ FROM rets_property WHERE L_Address IS NOT NULL AND L_City IS NOT NULL ORDER BY id LIMIT 1 OFFSET 1000",
+      params: [],
+    });
+    const byId = await db.query<TargetRow>(targetById(sample.L_ListingID));
+    expect(byId[0]).toMatchObject({ L_ListingID: sample.L_ListingID, L_Type_: sample.L_Type_ });
+    const byMls = await db.query<TargetRow>(targetByMls(sample.L_DisplayId!));
+    expect(byMls.map((r) => r.L_ListingID)).toContain(sample.L_ListingID);
+    const byAddress = await db.query<TargetRow>(targetByAddress(sample.L_Address!.toLowerCase(), sample.L_City!.toUpperCase(), 4));
+    expect(byAddress.map((r) => r.L_ListingID)).toContain(sample.L_ListingID);
   });
 });

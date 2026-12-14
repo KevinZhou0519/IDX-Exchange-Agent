@@ -6,6 +6,7 @@ import {
   listingWhere,
   priceAt,
   soldComps,
+  targetByAddress,
   type ResolvedFilters,
 } from "../src/index.ts";
 
@@ -110,5 +111,18 @@ describe("soldComps", () => {
     expect(q.sql).toContain("CloseDate <= CURDATE()");
     expect(q.sql).toMatch(/ORDER BY CloseDate DESC LIMIT \?$/);
     expect(q.params).toEqual(["Irvine", "Condominium", 3, 1_650_000, 50]);
+  });
+});
+
+describe("targetByAddress", () => {
+  it("matches the street anywhere in the address, with % _ and \\ in the input taken literally", () => {
+    expect(targetByAddress("50%_off\\", undefined, 4)).toEqual({
+      sql: expect.stringMatching(/WHERE L_Address LIKE \? ORDER BY id LIMIT \?$/),
+      params: ["%50\\%\\_off\\\\%", 4],
+    });
+  });
+
+  it("narrows by city when one is given", () => {
+    expect(targetByAddress("12 Example Ln", "Sampleton", 4).params).toEqual(["%12 Example Ln%", "Sampleton", 4]);
   });
 });

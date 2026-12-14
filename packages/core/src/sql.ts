@@ -120,6 +120,26 @@ export function listingsByIds(ids: string[]): Sql {
   };
 }
 
+/** A listing the user named ("more like this one"): card columns plus its type. */
+const TARGET_COLUMNS = `${LISTING_COLUMNS}, L_Type_`;
+
+export function targetById(id: string): Sql {
+  return { sql: `SELECT ${TARGET_COLUMNS} FROM rets_property WHERE L_ListingID = ?`, params: [id] };
+}
+
+/** By the number cards print as "MLS#". */
+export function targetByMls(mls: string): Sql {
+  return { sql: `SELECT ${TARGET_COLUMNS} FROM rets_property WHERE L_DisplayId = ?`, params: [mls] };
+}
+
+/** Listings whose address contains `street` (and in `city`, when given); one more than `limit` shows there are more. */
+export function targetByAddress(street: string, city: string | undefined, limit: number): Sql {
+  const like = `%${street.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  return city
+    ? { sql: `SELECT ${TARGET_COLUMNS} FROM rets_property WHERE L_Address LIKE ? AND L_City = ? ORDER BY id LIMIT ?`, params: [like, city, limit] }
+    : { sql: `SELECT ${TARGET_COLUMNS} FROM rets_property WHERE L_Address LIKE ? ORDER BY id LIMIT ?`, params: [like, limit] };
+}
+
 /** Match counts grouped by one facet, as rows of { value, total }. */
 export function facetCounts(f: ResolvedFilters, facet: "city" | "type" | "beds"): Sql {
   const where = listingWhere(f);

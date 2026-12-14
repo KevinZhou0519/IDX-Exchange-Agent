@@ -24,3 +24,4 @@ export * from "./wishes-text.ts";
 export * from "./rank.ts";
 export * from "./semantic.ts";
 export * from "./relevance.ts";
+export * from "./recommend.ts";
