@@ -110,6 +110,36 @@ export async function findTarget(deps: SearchDeps, sessionKey: string, ref: unkn
   return byAddress(deps, text);
 }
 
+const ORDINALS = [
+  "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
+  "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth",
+];
+const ORDINAL = `(${ORDINALS.join("|")}|\\d{1,2}(?:st|nd|rd|th))`;
+const CARD_WORDS = "one|home|house|listing|card|condo|townhouse|townhome|place|property";
+const CARD_REFERENCES = [
+  new RegExp(`\\b(?:the|that|this)\\s+${ORDINAL}\\b(?!-)`, "gi"),
+  new RegExp(`\\b${ORDINAL}\\s+(?:${CARD_WORDS})\\b`, "gi"),
+  /(?:\bnumber\s+|\bno\.\s*|#\s*|\bcard\s+|\blisting\s+)(\d{1,2})\b(?!\d)/gi,
+];
+
+/**
+ * The one card number the user's message names ("the twelfth one", "the 3rd
+ * home", "number 4"); null when it names none or several. The user's words beat
+ * the number the model sends: told only 9 results exist, the model once swapped
+ * "the twelfth one" for card 9.
+ */
+export function cardNumberInMessage(text: string): number | null {
+  const found = new Set<number>();
+  for (const pattern of CARD_REFERENCES) {
+    for (const match of text.matchAll(pattern)) {
+      const word = match[1].toLowerCase();
+      const index = ORDINALS.indexOf(word);
+      found.add(index >= 0 ? index + 1 : parseInt(word, 10));
+    }
+  }
+  return found.size === 1 ? [...found][0] : null;
+}
+
 export const RECOMMEND_RESULTS = 5;
 /** Best-scoring candidates read in full, so near-copies can be skipped and 5 still remain. */
 const CARD_POOL = 15;
@@ -234,13 +264,18 @@ function rank(deps: RecommendDeps, target: TargetRow, rows: CandidateRow[], name
  * similar, and a price check of that listing against similar sold homes.
  */
 export async function recommend(deps: RecommendDeps, sessionKey: string, input: unknown, realText?: string): Promise<RecommendResult> {
-  const result = await recommendFor(deps, sessionKey, input);
+  const result = await recommendFor(deps, sessionKey, input, realText);
   const decline = declineFirst(realText, input, result.instruction);
   return decline ? { ...result, ...decline } : result;
 }
 
-async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unknown): Promise<RecommendResult> {
-  const ref = input && typeof input === "object" ? (input as { listing?: unknown }).listing : undefined;
+async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unknown, realText?: string): Promise<RecommendResult> {
+  const fields = input && typeof input === "object" ? (input as { listing?: unknown; text?: unknown }) : {};
+  const message = realText ?? (typeof fields.text === "string" ? fields.text : "");
+  const said = cardNumberInMessage(message);
+  // A card number from the model gives way to the one the user said; an MLS number or address is kept.
+  const sentCardNumber = typeof fields.listing !== "string" || !fields.listing.trim() || /^\d{1,2}$/.test(fields.listing.trim());
+  const ref = said !== null && sentCardNumber ? String(said) : fields.listing;
   const found = await findTarget(deps, sessionKey, ref);
   if (found.outcome === "ambiguous") {
     return {

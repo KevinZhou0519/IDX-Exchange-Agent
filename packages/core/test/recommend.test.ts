@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cardNumberInMessage,
   createMemoryStore,
   priceCheckSentence,
   recommend,
@@ -56,6 +57,7 @@ function setup(listings: Listing[], { vectors = true } = {}) {
     async query<T>(q: Sql) {
       queries.push(q);
       if (q.sql.includes("WHERE L_ListingID = ?")) return listings.filter((l) => l.L_ListingID === q.params[0]) as T[];
+      if (q.sql.includes("WHERE L_DisplayId = ?")) return listings.filter((l) => l.L_DisplayId === q.params[0]) as T[];
       if (q.sql.includes("L_ListingID <> ?")) {
         const typed = q.sql.includes("L_Type_ = ?");
         const [type, exclude] = typed ? q.params : [null, q.params[0]];
@@ -235,5 +237,51 @@ describe("priceCheckSentence", () => {
     expect(priceCheckSentence({ outcome: "missing", field: "size" }, "12 Example Ln", "Sampleton")).toBe(
       "Price check: not available, because the listing has no size listed.",
     );
+  });
+});
+
+describe("cardNumberInMessage", () => {
+  it.each([
+    ["more like the twelfth one", 12],
+    ["more like the second one", 2],
+    ["anything like the 3rd home?", 3],
+    ["similar to number 4", 4],
+    ["homes like #5", 5],
+    ["like card 7 please", 7],
+    ["the first one but cheaper", 1],
+  ])("%s → %i", (text, n) => {
+    expect(cardNumberInMessage(text)).toBe(n);
+  });
+
+  it.each([
+    ["first-time buyer, homes like 12 Example Ln"],
+    ["3 bed homes like MLS# 123456789"],
+    ["more like the second one, but cheaper than the first one"],
+    ["homes like this one"],
+    [""],
+  ])("%s → null", (text) => {
+    expect(cardNumberInMessage(text)).toBeNull();
+  });
+});
+
+describe("recommend uses the card number the user said", () => {
+  it("over a different number the model sent", async () => {
+    const { deps } = setup([TARGET, home("Q1"), home("Q2")]);
+    deps.store.saveShown("chat", [{ n: 1, listingId: "T1" }, { n: 2, listingId: "Q1" }]);
+    const result = await recommend(deps, "chat", { listing: "1", text: "more like the second one" });
+    expect(result.target?.listingId).toBe("Q1");
+  });
+
+  it("from the real message when there is one", async () => {
+    const { deps } = setup([TARGET, home("Q1"), home("Q2")]);
+    // Only card 1 shown: "the twelfth one" must not be swapped for a card that exists.
+    const result = await recommend(deps, "chat", { listing: "1", text: "more like that one" }, "more like the twelfth one");
+    expect(result.outcome).toBe("needs_listing");
+  });
+
+  it("leaves an MLS number or address alone", async () => {
+    const { deps } = setup([TARGET, home("Q1")]);
+    const result = await recommend(deps, "chat", { listing: TARGET.L_DisplayId!, text: "like the second one, MLS# " + TARGET.L_DisplayId });
+    expect(result.target?.listingId).toBe("T1");
   });
 });

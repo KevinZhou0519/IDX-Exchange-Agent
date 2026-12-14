@@ -184,9 +184,14 @@ export function createTools(deps: SemanticDeps, sessionKey: string | undefined, 
       async execute(_toolCallId: string, params: Extraction) {
         return guarded(sessionKey, async (key) => {
           const result = await updateSearch(deps, key, params, messages?.latest(key));
-          const instruction = nextInstruction(result.next);
+          // A refinement of a search by description ("only under $1.5M") must keep ranking by the
+          // description; the model sometimes sends it here instead of to mls_semantic_search.
+          const wishes = "saved" in result && result.saved?.wishes && !params.reset ? result.saved.wishes : undefined;
+          const instruction = wishes
+            ? `This chat's search is by description ("${wishes}"). The change is saved; now call mls_semantic_search with the same fields you just sent, so the homes stay ranked by that description. Do not show or ask about anything from this result.`
+            : nextInstruction(result.next);
           const decline = declineFirst(messages?.latest(key), params, instruction);
-          const details = { ...result, instruction, ...decline };
+          const details = { ...result, ...(wishes ? { next: undefined, text: undefined } : {}), instruction, ...decline };
           logForEval("update_search", key, params, details);
           const { outcome, summary, issues, next, text } = details;
           return textResult(

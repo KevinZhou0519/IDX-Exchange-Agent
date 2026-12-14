@@ -14,6 +14,24 @@ describe("conversational search tools", () => {
     expect(createTools(fakeDeps(3), "chat-a").update_search.name).toBe("update_search");
   });
 
+  it("update_search on a search by description sends the change back to mls_semantic_search", async () => {
+    const tools = createTools(fakeDeps(30), "chat-a");
+    await tools.update_search.execute("t1", { ...irvineMessage, wishes: "bright modern townhome" });
+    const result = await tools.update_search.execute("t2", { text: "only under $1.5M", attempt: 1, maxPrice: { value: 1_500_000, evidence: "$1.5M" } });
+    const content = JSON.parse(result.content[0].text);
+    expect(content.instruction).toMatch(/^This chat's search is by description \("bright modern townhome"\)/);
+    expect(content.instruction).toMatch(/call mls_semantic_search with the same fields/);
+    expect(content.next).toBeUndefined();
+    expect(content.text).toBeUndefined();
+  });
+
+  it("update_search with reset starts a filter search even after a search by description", async () => {
+    const tools = createTools(fakeDeps(3), "chat-a");
+    await tools.update_search.execute("t1", { ...irvineMessage, wishes: "bright modern townhome" });
+    const result = await tools.update_search.execute("t2", { ...irvineMessage, reset: true });
+    expect(JSON.parse(result.content[0].text).instruction).not.toMatch(/mls_semantic_search/);
+  });
+
   it("update_search returns next action and cards in details", async () => {
     const tools = createTools(fakeDeps(3), "chat-a");
     const result = await tools.update_search.execute("t1", irvineMessage);
