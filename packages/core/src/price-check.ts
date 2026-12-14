@@ -1,5 +1,6 @@
 // "Is it priced fairly?": a listing's asking price per sq ft against the median
-// of similar homes sold in the same city. Market data, not an appraisal.
+// of similar sold homes (the caller picks them: within 1–3 miles, else the
+// whole city). Market data, not an appraisal.
 import { FLAT_PCT } from "./market.ts";
 import { median } from "./median.ts";
 
