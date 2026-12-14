@@ -6,6 +6,7 @@ import {
   listingWhere,
   priceAt,
   recommendCandidates,
+  similarSalesInZip,
   soldComps,
   targetByAddress,
   type ResolvedFilters,
@@ -140,6 +141,17 @@ describe("recommendCandidates", () => {
     expect(recommendCandidates(null, "T1")).toEqual({
       sql: "SELECT L_ListingID, L_Address, L_City, L_Zip, L_SystemPrice, L_Keyword2, LM_Int2_3 FROM rets_property WHERE L_ListingID <> ?",
       params: ["T1"],
+    });
+  });
+});
+
+describe("similarSalesInZip", () => {
+  it("selects only price, size and date of sales of that type in that ZIP (ZIP+4 too) and size band, up to today", () => {
+    expect(similarSalesInZip("90000", "Condominium", 1200, 1800)).toEqual({
+      sql:
+        "SELECT ClosePrice, LivingArea, CloseDate FROM california_sold WHERE LEFT(PostalCode, 5) = ? AND PropertySubType = ? " +
+        "AND LivingArea BETWEEN ? AND ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
+      params: ["90000", "Condominium", 1200, 1800],
     });
   });
 });

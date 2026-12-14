@@ -5,14 +5,14 @@ import { formatCard, type ListingRow } from "./cards.ts";
 import { stripContacts } from "./embedding-text.ts";
 import { dateName, windowOf } from "./market.ts";
 import { matchCity } from "./match.ts";
-import { priceCheck, sizeBand, type PriceCheck } from "./price-check.ts";
+import { MIN_PRICE_CHECK_SALES, priceCheck, sizeBand, type PriceCheck } from "./price-check.ts";
 import { vectorOf, type VectorIndex } from "./rank.ts";
 import { scoreCandidate, similarBecause, withinPriceCap, type Facts, type Points } from "./recommend-score.ts";
 import { similarRemarks } from "./relevance.ts";
 import type { SearchDeps } from "./search.ts";
 import { declineFirst } from "./semantic.ts";
 import type { SensitiveTopic } from "./wishes-text.ts";
-import { PAGE_SIZE, listingsByIds, listingsPage, recommendCandidates, similarSales, targetByAddress, targetById, targetByMls } from "./sql.ts";
+import { PAGE_SIZE, listingsByIds, listingsPage, recommendCandidates, similarSales, similarSalesInZip, targetByAddress, targetById, targetByMls } from "./sql.ts";
 
 export type TargetRow = ListingRow & { L_ListingID: string; L_Type_: string | null };
 
@@ -198,6 +198,9 @@ function dateRange(first: string, last: string): string {
 
 const NOT_APPRAISAL = "This is market data, not an appraisal.";
 
+const place = (area: { zip?: string; city: string } | undefined, city: string) =>
+  area?.zip ? `ZIP ${area.zip} (${area.city})` : (area?.city ?? city);
+
 /** The price check in words, so the model quotes it instead of doing math. */
 export function priceCheckSentence(check: PriceCheck, address: string, city: string): string {
   switch (check.outcome) {
@@ -208,11 +211,11 @@ export function priceCheckSentence(check: PriceCheck, address: string, city: str
           : `about ${Math.abs(check.diffPct)}% ${check.direction} the typical ${dollars(check.medianPerSqft)} per sq ft`;
       return (
         `Price check: ${address} is asking ${dollars(check.askingPerSqft)} per sq ft, ${compared} of ${check.sales} similar homes ` +
-        `sold in ${city} (${dateRange(check.from, check.to)}). ${NOT_APPRAISAL}`
+        `sold in ${place(check.area, city)} (${dateRange(check.from, check.to)}). ${NOT_APPRAISAL}`
       );
     }
     case "too_few":
-      return `Price check: only ${check.sales} similar ${check.sales === 1 ? "home has" : "homes have"} sold in ${city} in the data, too few to compare its price with.`;
+      return `Price check: only ${check.sales} similar ${check.sales === 1 ? "home has" : "homes have"} sold in ${place(check.area, city)} in the data, too few to compare its price with.`;
     case "missing":
       return `Price check: not available, because the listing has no ${check.field === "type" ? "home type" : check.field} listed.`;
   }
@@ -226,11 +229,18 @@ async function checkPrice(deps: RecommendDeps, target: TargetRow, names: string[
   if (!target.L_Type_) return { outcome: "missing", field: "type" };
   if (!names.length) return { outcome: "missing", field: "city" };
   const [min, max] = sizeBand(sqft);
-  const [sales, window] = await Promise.all([
-    deps.db.query<{ ClosePrice: number; LivingArea: number }>(similarSales(names, target.L_Type_, min, max)),
-    windowOf(deps.db),
-  ]);
-  return priceCheck({ price, sqft }, sales, window);
+  const city = target.L_City?.trim() ?? names[0];
+  const window = await windowOf(deps.db);
+  // The target's ZIP first: a big city's median mixes very different areas. The whole city with fewer than 5 there.
+  const zip = (target.L_Zip ?? "").trim().slice(0, 5);
+  if (/^\d{5}$/.test(zip)) {
+    const inZip = await deps.db.query<{ ClosePrice: number; LivingArea: number }>(similarSalesInZip(zip, target.L_Type_, min, max));
+    const check = priceCheck({ price, sqft }, inZip, window);
+    if (check.outcome === "ok" && check.sales >= MIN_PRICE_CHECK_SALES) return { ...check, area: { zip, city } };
+  }
+  const inCity = await deps.db.query<{ ClosePrice: number; LivingArea: number }>(similarSales(names, target.L_Type_, min, max));
+  const check = priceCheck({ price, sqft }, inCity, window);
+  return check.outcome === "missing" ? check : { ...check, area: { city } };
 }
 
 /** The best-scoring candidates, best first: within the price cap, then total points, description points, ID. */

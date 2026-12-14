@@ -51,7 +51,7 @@ function index(listings: Listing[]): VectorIndex {
 const window = { first: "2026-03-18", last: "2026-09-17" };
 const SALES = [500, 490, 510, 500, 505].map((perSqft) => ({ ClosePrice: perSqft * 1500, LivingArea: 1500, CloseDate: "2026-06-01" }));
 
-function setup(listings: Listing[], { vectors = true } = {}) {
+function setup(listings: Listing[], { vectors = true, zipSales = [] as typeof SALES } = {}) {
   const queries: Sql[] = [];
   const db: Db = {
     async query<T>(q: Sql) {
@@ -65,6 +65,7 @@ function setup(listings: Listing[], { vectors = true } = {}) {
       }
       if (q.sql.includes("WHERE L_ListingID IN")) return listings.filter((l) => q.params.includes(l.L_ListingID)) as T[];
       if (q.sql.includes("FROM california_sold") && q.sql.includes("MIN(CloseDate)")) return [window] as T[];
+      if (q.sql.includes("LEFT(PostalCode, 5) = ?")) return zipSales as T[];
       if (q.sql.includes("FROM california_sold")) return SALES as T[];
       throw new Error(`unexpected query: ${q.sql}`);
     },
@@ -187,7 +188,7 @@ describe("recommend", () => {
     const target = { ...TARGET, L_City: "29 Palms" };
     const { deps, queries } = setup([target, home("L1", { L_City: "Twentynine Palms" })]);
     const result = await recommend(deps, "chat", { listing: "1" });
-    const sales = queries.find((q) => q.sql.includes("FROM california_sold") && !q.sql.includes("MIN("))!;
+    const sales = queries.find((q) => q.sql.includes("FROM california_sold") && q.sql.includes("City IN"))!;
     expect(sales.params.slice(0, 2)).toEqual(["29 Palms", "Twentynine Palms"]);
     expect(result.matches![0].points.city).toBe(15);
   });
@@ -314,5 +315,31 @@ describe("recommend in a big city", () => {
     const target = { ...TARGET, L_City: "Irvine", L_Zip: "92618" };
     const { deps } = setup([target, home("Z3", { L_City: "Irvine", L_Zip: "92620" })]);
     expect((await recommend(deps, "chat", { listing: "1" })).matches![0].because[0]).toBe("same city");
+  });
+});
+
+describe("price check by ZIP first", () => {
+  const atPerSqft = (perSqft: number, n: number) => Array.from({ length: n }, () => ({ ClosePrice: perSqft * 1500, LivingArea: 1500, CloseDate: "2026-06-01" }));
+  const target = { ...TARGET, L_SystemPrice: 795_000 }; // $530 per sq ft
+
+  it("compares with the target's ZIP when it has 5 or more similar sales, and says so", async () => {
+    const { deps } = setup([target, home("V1")], { zipSales: atPerSqft(520, 6) });
+    const result = await recommend(deps, "chat", { listing: "1" });
+    expect(result.priceCheck).toMatchObject({ outcome: "ok", sales: 6, medianPerSqft: 520, area: { zip: "90000", city: "Sampleton" } });
+    expect(result.priceCheckText).toMatch(/of 6 similar homes sold in ZIP 90000 \(Sampleton\) \(/);
+  });
+
+  it("falls back to the city when the ZIP has fewer than 5", async () => {
+    const { deps } = setup([target, home("V2")], { zipSales: atPerSqft(520, 4) });
+    const result = await recommend(deps, "chat", { listing: "1" });
+    expect(result.priceCheck).toMatchObject({ outcome: "ok", sales: 5, medianPerSqft: 500, area: { city: "Sampleton" } });
+    expect(result.priceCheckText).toMatch(/of 5 similar homes sold in Sampleton \(/);
+  });
+
+  it("uses the city when the target has no ZIP", async () => {
+    const { deps, queries } = setup([{ ...target, L_Zip: null }, home("V3")], { zipSales: atPerSqft(520, 6) });
+    const result = await recommend(deps, "chat", { listing: "1" });
+    expect(queries.some((q) => q.sql.includes("PostalCode"))).toBe(false);
+    expect(result.priceCheck).toMatchObject({ outcome: "ok", sales: 5 });
   });
 });

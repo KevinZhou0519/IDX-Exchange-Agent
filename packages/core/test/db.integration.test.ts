@@ -34,6 +34,7 @@ import {
   type SoldRow,
   recommendCandidates,
   similarSales,
+  similarSalesInZip,
   sizeBand,
   targetByAddress,
   targetById,
@@ -318,5 +319,22 @@ describe.skipIf(!available)("recommendation candidates on the real data", () => 
       params: ids,
     });
     expect(types.map((t) => t.L_Type_)).toEqual(["Condominium"]);
+  });
+});
+
+describe.skipIf(!available)("price check sales by ZIP on the real data", () => {
+  it("returns sales of that type and size band in that ZIP only, matching a separate count", async () => {
+    const [sample] = await db.query<{ zip: string; PropertySubType: string; LivingArea: number }>({
+      sql: "SELECT LEFT(PostalCode, 5) AS zip, PropertySubType, LivingArea FROM california_sold WHERE PostalCode IS NOT NULL AND PropertySubType IS NOT NULL AND LivingArea > 0 ORDER BY CloseDate DESC LIMIT 1 OFFSET 700",
+      params: [],
+    });
+    const [min, max] = sizeBand(Number(sample.LivingArea));
+    const rows = await db.query<{ LivingArea: number }>(similarSalesInZip(sample.zip, sample.PropertySubType, min, max));
+    const [{ n }] = await db.query<{ n: number }>({
+      sql: "SELECT COUNT(*) AS n FROM california_sold WHERE PostalCode LIKE ? AND PropertySubType = ? AND LivingArea >= ? AND LivingArea <= ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
+      params: [`${sample.zip}%`, sample.PropertySubType, min, max],
+    });
+    expect(rows.length).toBe(Number(n));
+    expect(rows.length).toBeGreaterThan(0);
   });
 });

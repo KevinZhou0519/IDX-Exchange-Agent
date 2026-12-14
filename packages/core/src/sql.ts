@@ -140,6 +140,16 @@ export function recommendCandidates(type: string | null, excludeId: string): Sql
     : { sql: `SELECT ${columns} FROM rets_property WHERE L_Type_ = ? AND L_ListingID <> ?`, params: [type, excludeId] };
 }
 
+/** As similarSales, in one ZIP (the first 5 digits, so ZIP+4 matches too) instead of a city. */
+export function similarSalesInZip(zip: string, type: string, minSqft: number, maxSqft: number): Sql {
+  return {
+    sql:
+      "SELECT ClosePrice, LivingArea, CloseDate FROM california_sold WHERE LEFT(PostalCode, 5) = ? " +
+      "AND PropertySubType = ? AND LivingArea BETWEEN ? AND ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
+    params: [zip, type, minSqft, maxSqft],
+  };
+}
+
 /** Listings whose address contains `street` (and in `city`, when given); one more than `limit` shows there are more. */
 export function targetByAddress(street: string, city: string | undefined, limit: number): Sql {
   const like = `%${street.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
