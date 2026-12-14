@@ -74,9 +74,17 @@ describe("findTarget by card number", () => {
     expect(found.outcome === "needs_listing" && found.reason).toMatch(/6–10/);
   });
 
-  it("asks when no cards have been shown in this chat", async () => {
+  it("asks when no cards have been shown in this chat, without fetching cards the user hasn't seen", async () => {
     const found = await findTarget(setup(), "chat", "1");
     expect(found.outcome).toBe("needs_listing");
+    expect(found.outcome === "needs_listing" && found.reason).toMatch(/Do not call show_listings or mls_recommend again until the user answers/);
+  });
+
+  it("never lets the model look up a number it wasn't shown", async () => {
+    const deps = setup();
+    deps.store.saveShown("chat", shown(6, ["A1", "A2"]));
+    const found = await findTarget(deps, "chat", "2");
+    expect(found.outcome === "needs_listing" && found.reason).toMatch(/Do not call show_listings or mls_recommend again until the user answers/);
   });
 
   it("says a listing shown earlier is no longer for sale when it has left the table", async () => {

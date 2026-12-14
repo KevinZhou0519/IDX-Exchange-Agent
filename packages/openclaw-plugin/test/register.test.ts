@@ -76,4 +76,20 @@ describe("plugin manifest and skills", () => {
     // "More" after a search by description must not page through an unranked list.
     expect(search).toMatch(/after a search by description.*not.*show_listings/is);
   });
+
+  it("ships the recommend skill, and every search description sends \"more like …\" to mls_recommend", () => {
+    const skill = read("../skills/recommend/SKILL.md");
+    expect(skill).toMatch(/^---\nname: recommend\ndescription: .+\n---\n/);
+    const describe = (path: string) => read(path).match(/^description: (.+)$/m)![1];
+    for (const path of ["../skills/recommend/SKILL.md", "../skills/property-search/SKILL.md", "../skills/semantic-search/SKILL.md"]) {
+      expect(describe(path)).toMatch(/more like.*mls_recommend/i);
+    }
+    const recommend = describe("../skills/recommend/SKILL.md");
+    expect(recommend).toMatch(/sold for.*show_sold_comps/i);
+    expect(recommend).toMatch(/priced fairly/i);
+    // Only descriptions are always in the prompt, so the decline rule rides along.
+    expect(recommend).toMatch(/who lives/i);
+    expect(recommend).toMatch(/safe/i);
+    expect(recommend).toMatch(/decline/i);
+  });
 });

@@ -1,6 +1,6 @@
 ---
 name: semantic-search
-description: Use when the user describes the home they want by its style, feel or features that no filter covers ("charming craftsman", "mid-century with walls of glass", "room to work from home", "big yard for a garden", "quiet cul-de-sac"), with or without a city or budget, or refines such a search; call mls_semantic_search. Filters alone ("3 bed condo in Irvine under $1M", "with a pool", "with a view") stay with update_search (property-search skill). Never search by who lives in an area (families, kids, race, "what kind of people"), whether it is safe or a good neighborhood, religion or places of worship, or how a buyer pays (Section 8): decline that part in one sentence and search on the rest.
+description: Use when the user describes the home they want by its style, feel or features that no filter covers ("charming craftsman", "mid-century with walls of glass", "room to work from home", "big yard for a garden", "quiet cul-de-sac"), with or without a city or budget, or refines such a search; call mls_semantic_search. Filters alone ("3 bed condo in Irvine under $1M", "with a pool", "with a view") stay with update_search (property-search skill). "More like the second one" or homes like one listing → mls_recommend (recommend skill). Never search by who lives in an area (families, kids, race, "what kind of people"), whether it is safe or a good neighborhood, religion or places of worship, or how a buyer pays (Section 8): decline that part in one sentence and search on the rest.
 ---
 
 # Search by description

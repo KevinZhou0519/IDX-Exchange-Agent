@@ -30,6 +30,8 @@ const CARD_NUMBER = /^\d{1,2}$/;
 const MLS_NUMBER = /^(?:MLS\s*#?\s*)?(\d{6,})$/i;
 
 const ASK = "Ask which listing they mean: its number on the last cards shown, its MLS number or its address.";
+/** Without this the model fetched a page the user never saw and picked "card 2" from it. */
+const WAIT = "Do not call show_listings or mls_recommend again until the user answers.";
 
 /** One row per listing (a listing can be stored twice), in the order given. */
 function distinct(rows: TargetRow[]): TargetRow[] {
@@ -44,13 +46,16 @@ function shownRange(numbers: number[]): string {
 async function byCardNumber(deps: SearchDeps, sessionKey: string, n: number): Promise<TargetLookup> {
   const shown = deps.store.getShown(sessionKey);
   if (!shown.length) {
-    return { outcome: "needs_listing", reason: `No listings have been shown in this chat yet, so card ${n} can't be found. ${ASK}` };
+    return {
+      outcome: "needs_listing",
+      reason: `No listings have been shown in this chat yet, so card ${n} can't be found. ${ASK} You may offer to show the search results first. ${WAIT}`,
+    };
   }
   const card = shown.find((c) => c.n === n);
   if (!card) {
     return {
       outcome: "needs_listing",
-      reason: `Card ${n} isn't among the last cards shown (${shownRange(shown.map((c) => c.n))}). ${ASK}`,
+      reason: `Card ${n} isn't among the last cards shown (${shownRange(shown.map((c) => c.n))}). ${ASK} ${WAIT}`,
     };
   }
   const [target] = await deps.db.query<TargetRow>(targetById(card.listingId));
