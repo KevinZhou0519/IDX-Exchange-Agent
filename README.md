@@ -16,8 +16,8 @@ WhatsApp; the agent answers from California MLS data: active listings
 | 4 | Multi-turn conversational search | Done |
 | 5 | Market statistics from sold comps | Done |
 | 6 | Embeddings and semantic search | Done |
-| 7 | Recommendation engine | Next |
-| 8 | RAG over MLS field definitions | |
+| 7 | Recommendation engine | Done |
+| 8 | RAG over MLS field definitions | Next |
 | 9 | Multi-agent orchestration | |
 | 10 | WhatsApp communication layer | |
 | 11 | Email agents with approval guardrails | |
@@ -42,6 +42,14 @@ WhatsApp → OpenClaw Gateway → agent (Gemini) → update_search
      close their descriptions are, in memory → merges in keyword hits from the same
      nearest 50 → drops near-copies → 5 cards, each with a "Why it matched" quote
      copied from its remarks; nothing close enough → says so
+
+"More like the second one" (or an MLS number, or an address) → mls_recommend
+   → the listing the user saw as card 2 in this chat → every active home of the
+     same type, scored in code: price, beds, same place (same ZIP in big cities),
+     size, and how alike the descriptions read (the stored vectors, no API call)
+   → 5 matches, each with "Similar because: …" → a price check: asking $/sq ft
+     against similar homes sold within 1–3 miles (or the city), never called
+     a good or bad deal
 ```
 
 ## Running it locally
@@ -97,17 +105,20 @@ packages/
                            matching, SQL builders, property cards, narrowing planner,
                            saved searches (SQLite), the search service, market reports,
                            listing text for embeddings, the Gemini embedder, the
-                           vector store and the search by description
+                           vector store, the search by description, and
+                           recommendations with the price check
   openclaw-plugin/         OpenClaw adapter: update_search, show_listings,
-                           show_sold_comps, market_report and mls_semantic_search
-                           tools + the property-search, market-stats and
-                           semantic-search skills
+                           show_sold_comps, market_report, mls_semantic_search and
+                           mls_recommend tools + the property-search, market-stats,
+                           semantic-search and recommend skills
 fixtures/
   queries.json             single-message test queries (simulated and real-agent)
   conversations.json       scripted multi-turn conversations for the real agent
   market-conversations.json  market and sensitive-question conversations for the real agent
   semantic-queries.json    descriptions for tuning the search by description
   semantic-conversations.json  search-by-description conversations for the real agent
+  recommend-conversations.json  "more like this one" conversations for the real agent
+                           (listing placeholders such as {{card2.mls}} are filled at run time)
 scripts/
   setup-db.ts              read-only MySQL user + sold-comps index
   build-vocab.ts           export cities and property types from MySQL (local only)
@@ -115,11 +126,12 @@ scripts/
   build-embeddings.ts      embed every active listing into the local vector store
   semantic-experiment.ts   compare ranking settings on the labelled test set (local only)
   semantic-review.ts       write a few searches by description for a person to judge
+  recommend-review.ts      write 10 listings' recommendations and price checks for a person to judge
   link-openclaw.sh         link the local OpenClaw SDK for tests
   eval-llm.ts              score the real agent on single messages
   eval-conversation.ts     score the real agent on whole conversations
   lib/                     eval helpers (reply text, subset match, number grounding,
-                           "Why it matched" quote checks)
+                           "Why it matched" quote checks, card placeholders)
 .env.example               environment variables the agent needs
 ```
 
@@ -142,6 +154,7 @@ Requires Node 24.16+ and an OpenClaw checkout at `~/Developer/openclaw`
 | `corepack pnpm eval:market` | Same, for market questions: also checks declines, the advice disclaimer and that every number comes from the data |
 | `corepack pnpm embed` | Embed new or changed listings into `~/.openclaw/idx-agent/embeddings.sqlite` (needs `GEMINI_API_KEY`; `--dry-run` shows the cost first) |
 | `corepack pnpm eval:semantic` | Same, for search by description: also checks results stay inside the filters, quotes come from the listing, and sensitive parts are declined |
+| `corepack pnpm eval:recommend` | Same, for "more like this one": also checks every match is the same type, never the listing itself or a relisting of it, and that price-check numbers come from the data |
 
 Install the plugin once (from the OpenClaw checkout):
 
