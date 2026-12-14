@@ -140,6 +140,20 @@ export function targetByAddress(street: string, city: string | undefined, limit:
     : { sql: `SELECT ${TARGET_COLUMNS} FROM rets_property WHERE L_Address LIKE ? ORDER BY id LIMIT ?`, params: [like, limit] };
 }
 
+/**
+ * Sold homes like a listing, for its price check: the same type, in any dataset
+ * spelling of its city, within a size band, up to today (a few records carry
+ * typo dates in the future). Only price, size and date: never an address or a person.
+ */
+export function similarSales(cityNames: string[], type: string, minSqft: number, maxSqft: number): Sql {
+  return {
+    sql:
+      `SELECT ClosePrice, LivingArea, CloseDate FROM california_sold WHERE City IN (${placeholders(cityNames.length)}) ` +
+      "AND PropertySubType = ? AND LivingArea BETWEEN ? AND ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
+    params: [...cityNames, type, minSqft, maxSqft],
+  };
+}
+
 /** Match counts grouped by one facet, as rows of { value, total }. */
 export function facetCounts(f: ResolvedFilters, facet: "city" | "type" | "beds"): Sql {
   const where = listingWhere(f);

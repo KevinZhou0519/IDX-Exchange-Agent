@@ -32,6 +32,8 @@ import {
   type ListingRow,
   type ResolvedFilters,
   type SoldRow,
+  similarSales,
+  sizeBand,
   targetByAddress,
   targetById,
   targetByMls,
@@ -276,5 +278,26 @@ describe.skipIf(!available)("target lookup on the real data", () => {
     expect(byMls.map((r) => r.L_ListingID)).toContain(sample.L_ListingID);
     const byAddress = await db.query<TargetRow>(targetByAddress(sample.L_Address!.toLowerCase(), sample.L_City!.toUpperCase(), 4));
     expect(byAddress.map((r) => r.L_ListingID)).toContain(sample.L_ListingID);
+  });
+});
+
+describe.skipIf(!available)("price check sales on the real data", () => {
+  it("returns sales of that type, city and size band up to today, matching a separate count", async () => {
+    const [sample] = await db.query<{ City: string; PropertySubType: string; LivingArea: number }>({
+      sql: "SELECT City, PropertySubType, LivingArea FROM california_sold WHERE City IS NOT NULL AND PropertySubType IS NOT NULL AND LivingArea > 0 ORDER BY CloseDate DESC LIMIT 1 OFFSET 500",
+      params: [],
+    });
+    const [min, max] = sizeBand(Number(sample.LivingArea));
+    const rows = await db.query<{ ClosePrice: number; LivingArea: number; CloseDate: string | Date }>(
+      similarSales([sample.City], sample.PropertySubType, min, max),
+    );
+    const [{ n }] = await db.query<{ n: number }>({
+      sql: "SELECT COUNT(*) AS n FROM california_sold WHERE City = ? AND PropertySubType = ? AND LivingArea >= ? AND LivingArea <= ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
+      params: [sample.City, sample.PropertySubType, min, max],
+    });
+    expect(rows.length).toBe(Number(n));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect(Number(r.LivingArea)).toBeGreaterThanOrEqual(min);
+    for (const r of rows) expect(Number(r.LivingArea)).toBeLessThanOrEqual(max);
   });
 });
