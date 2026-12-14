@@ -5,6 +5,7 @@ import {
   listingsPage,
   listingWhere,
   priceAt,
+  recommendCandidates,
   soldComps,
   targetByAddress,
   type ResolvedFilters,
@@ -124,5 +125,21 @@ describe("targetByAddress", () => {
 
   it("narrows by city when one is given", () => {
     expect(targetByAddress("12 Example Ln", "Sampleton", 4).params).toEqual(["%12 Example Ln%", "Sampleton", 4]);
+  });
+});
+
+describe("recommendCandidates", () => {
+  it("selects only the facts used for scoring, of the target's type, without the target", () => {
+    expect(recommendCandidates("Condominium", "T1")).toEqual({
+      sql: "SELECT L_ListingID, L_Address, L_City, L_SystemPrice, L_Keyword2, LM_Int2_3 FROM rets_property WHERE L_Type_ = ? AND L_ListingID <> ?",
+      params: ["Condominium", "T1"],
+    });
+  });
+
+  it("has no type rule when the target has no type", () => {
+    expect(recommendCandidates(null, "T1")).toEqual({
+      sql: "SELECT L_ListingID, L_Address, L_City, L_SystemPrice, L_Keyword2, LM_Int2_3 FROM rets_property WHERE L_ListingID <> ?",
+      params: ["T1"],
+    });
   });
 });

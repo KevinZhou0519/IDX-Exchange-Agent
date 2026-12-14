@@ -29,6 +29,20 @@ export function rankByVector(
   return scored.slice(0, limit);
 }
 
+/** Row of each listing ID, built once per index (the index is replaced, never changed, when vectors are added). */
+const rowsByIndex = new WeakMap<VectorIndex, Map<string, number>>();
+
+/** One listing's vector, or null when the index has none for it. */
+export function vectorOf(index: VectorIndex, id: string): Float32Array | null {
+  let rows = rowsByIndex.get(index);
+  if (!rows) {
+    rows = new Map(index.ids.map((listingId, row) => [listingId, row]));
+    rowsByIndex.set(index, rows);
+  }
+  const row = rows.get(id);
+  return row === undefined ? null : index.matrix.subarray(row * index.dimensions, (row + 1) * index.dimensions);
+}
+
 /** Reciprocal Rank Fusion: each list adds 1 / (k + rank) for every id it holds. */
 export function fuseRankings(lists: string[][], k = 60): string[] {
   const scores = new Map<string, number>();

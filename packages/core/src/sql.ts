@@ -132,6 +132,14 @@ export function targetByMls(mls: string): Sql {
   return { sql: `SELECT ${TARGET_COLUMNS} FROM rets_property WHERE L_DisplayId = ?`, params: [mls] };
 }
 
+/** Every other active listing of a type (any type when null), with only the facts scoring uses. */
+export function recommendCandidates(type: string | null, excludeId: string): Sql {
+  const columns = "L_ListingID, L_Address, L_City, L_SystemPrice, L_Keyword2, LM_Int2_3";
+  return type === null
+    ? { sql: `SELECT ${columns} FROM rets_property WHERE L_ListingID <> ?`, params: [excludeId] }
+    : { sql: `SELECT ${columns} FROM rets_property WHERE L_Type_ = ? AND L_ListingID <> ?`, params: [type, excludeId] };
+}
+
 /** Listings whose address contains `street` (and in `city`, when given); one more than `limit` shows there are more. */
 export function targetByAddress(street: string, city: string | undefined, limit: number): Sql {
   const like = `%${street.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;

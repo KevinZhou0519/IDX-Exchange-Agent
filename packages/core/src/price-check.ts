@@ -22,7 +22,7 @@ export type PriceCheck =
       to: string;
     }
   | { outcome: "too_few"; sales: number }
-  | { outcome: "missing"; field: "size" | "price" };
+  | { outcome: "missing"; field: "size" | "price" | "type" | "city" };
 
 type SaleSize = { ClosePrice: number | string | null; LivingArea: number | string | null };
 

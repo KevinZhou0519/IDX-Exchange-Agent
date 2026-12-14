@@ -1,0 +1,231 @@
+import { describe, expect, it } from "vitest";
+import {
+  createMemoryStore,
+  priceCheckSentence,
+  recommend,
+  type Counter,
+  type Db,
+  type RecommendDeps,
+  type Sql,
+  type TargetRow,
+  type VectorIndex,
+} from "../src/index.ts";
+import { fixtureVocab } from "./fixtures/vocab.ts";
+
+// Made-up listings; never real data.
+type Listing = TargetRow & { cosine: number | null };
+const home = (id: string, over: Partial<Listing> = {}): Listing => ({
+  L_ListingID: id,
+  L_Type_: "SingleFamilyResidence",
+  L_Address: `${id} Example Ave`,
+  L_City: "Sampleton",
+  L_Zip: "90000",
+  L_SystemPrice: 1_000_000,
+  L_Keyword2: 3,
+  LM_Dec_3: "2.0",
+  LM_Int2_3: 1500,
+  AssociationFee: null,
+  PoolPrivateYN: null,
+  ViewYN: null,
+  PhotoCount: 10,
+  DaysOnMarket: 5,
+  YearBuilt: 1950,
+  L_DisplayId: `9${id.replace(/\D/g, "").padStart(8, "0")}`,
+  PreviousListPrice: null,
+  L_Remarks: `Made-up home ${id} with its own words about rooms number ${id} and a view of thing ${id}.`,
+  cosine: 0.8,
+  ...over,
+});
+
+const TARGET = home("T1", { L_Address: "12 Example Ln", L_Remarks: "Sunny cottage with a big garden, a red front door and a quiet reading nook.", cosine: 1 });
+
+/** Description similarity to the target is set per listing with 2-number vectors: [cosine, rest]. */
+function index(listings: Listing[]): VectorIndex {
+  const withVectors = listings.filter((l) => l.cosine !== null);
+  const matrix = new Float32Array(withVectors.length * 2);
+  withVectors.forEach((l, i) => matrix.set([l.cosine!, Math.sqrt(Math.max(0, 1 - l.cosine! ** 2))], i * 2));
+  return { ids: withVectors.map((l) => l.L_ListingID), matrix, dimensions: 2, model: "fake" };
+}
+
+const window = { first: "2026-03-18", last: "2026-09-17" };
+const SALES = [500, 490, 510, 500, 505].map((perSqft) => ({ ClosePrice: perSqft * 1500, LivingArea: 1500, CloseDate: "2026-06-01" }));
+
+function setup(listings: Listing[], { vectors = true } = {}) {
+  const queries: Sql[] = [];
+  const db: Db = {
+    async query<T>(q: Sql) {
+      queries.push(q);
+      if (q.sql.includes("WHERE L_ListingID = ?")) return listings.filter((l) => l.L_ListingID === q.params[0]) as T[];
+      if (q.sql.includes("L_ListingID <> ?")) {
+        const typed = q.sql.includes("L_Type_ = ?");
+        const [type, exclude] = typed ? q.params : [null, q.params[0]];
+        return listings.filter((l) => l.L_ListingID !== exclude && (!typed || l.L_Type_ === type)) as T[];
+      }
+      if (q.sql.includes("WHERE L_ListingID IN")) return listings.filter((l) => q.params.includes(l.L_ListingID)) as T[];
+      if (q.sql.includes("FROM california_sold") && q.sql.includes("MIN(CloseDate)")) return [window] as T[];
+      if (q.sql.includes("FROM california_sold")) return SALES as T[];
+      throw new Error(`unexpected query: ${q.sql}`);
+    },
+    close: async () => {},
+  };
+  const counter: Counter = { count: async () => 0, facet: async () => [], priceQuartiles: async () => [0, 0, 0] };
+  const vectorIndex = index(listings);
+  const deps: RecommendDeps = { store: createMemoryStore(), db, counter, vocab: fixtureVocab, vectors: () => (vectors ? vectorIndex : null) };
+  deps.store.saveShown("chat", [{ n: 1, listingId: listings[0].L_ListingID }]);
+  return { deps, queries };
+}
+
+const ids = (result: Awaited<ReturnType<typeof recommend>>) => result.matches?.map((m) => m.listingId);
+
+describe("recommend", () => {
+  it("ranks by total points, then description points", async () => {
+    const { deps } = setup([
+      TARGET,
+      home("A1", { cosine: 0.95 }), // 60 + 40 = 100
+      home("A2", { cosine: 0.875 }), // 60 + 20 = 80
+      home("A3", { L_City: "Otherville", L_Keyword2: 4, L_SystemPrice: 1_100_000, cosine: 0.95 }), // 12 + 10 + 40 = 62
+      home("A4", { L_City: "Otherville", cosine: 0.95 }), // 45 + 40 = 85
+    ]);
+    const result = await recommend(deps, "chat", { listing: "1" });
+    expect(result.outcome).toBe("ok");
+    expect(ids(result)).toEqual(["A1", "A4", "A2", "A3"]);
+    expect(result.matches![0].points).toEqual({ price: 20, beds: 15, city: 15, sqft: 10, description: 40, total: 100 });
+    expect(result.matches![0].because).toEqual(["same city", "3 beds", "price within 4%", "size within 300 sq ft", "similar description"]);
+    expect(result.text).toMatch(/^1\. A1 Example Ave/);
+  });
+
+  it("breaks a tie in total points by description points", async () => {
+    const { deps } = setup([
+      TARGET,
+      home("B1", { cosine: 0.875 }), // 60 + 20 = 80
+      home("B2", { L_SystemPrice: 2_000_000, cosine: 0.95 }), // 40 + 40 = 80
+    ]);
+    const result = await recommend(deps, "chat", { listing: "1" });
+    expect(result.matches!.map((m) => m.points.total)).toEqual([80, 80]);
+    expect(ids(result)).toEqual(["B2", "B1"]);
+  });
+
+  it("only recommends homes of the target's type", async () => {
+    const { deps } = setup([TARGET, home("C1", { L_Type_: "Condominium", cosine: 0.95 }), home("C2")]);
+    expect(ids(await recommend(deps, "chat", { listing: "1" }))).toEqual(["C2"]);
+  });
+
+  it("never recommends the target, its relisting at the same address, or a copy of its description", async () => {
+    const { deps } = setup([
+      TARGET,
+      home("D1", { L_Address: "12 example ln", cosine: 0.99 }), // same home, new ID
+      home("D2", { L_Remarks: TARGET.L_Remarks + " Two-car garage.", cosine: 0.99 }), // same text, new ID
+      home("D3"),
+    ]);
+    expect(ids(await recommend(deps, "chat", { listing: "1" }))).toEqual(["D3"]);
+  });
+
+  it("shows two near-identical listings once", async () => {
+    const words = "Bright bungalow with oak floors, a wide porch, a fig tree and a sunny kitchen.";
+    const { deps } = setup([TARGET, home("E1", { L_Remarks: words, cosine: 0.95 }), home("E2", { L_Remarks: words, cosine: 0.94 }), home("E3")]);
+    expect(ids(await recommend(deps, "chat", { listing: "1" }))).toEqual(["E1", "E3"]);
+  });
+
+  it("returns 5 at most, and as many as exist when fewer", async () => {
+    const many = setup([TARGET, ...Array.from({ length: 8 }, (_, i) => home(`F${i + 1}`))]);
+    expect((await recommend(many.deps, "chat", { listing: "1" })).matches).toHaveLength(5);
+    const few = setup([TARGET, home("G1"), home("G2")]);
+    expect((await recommend(few.deps, "chat", { listing: "1" })).matches).toHaveLength(2);
+  });
+
+  it("matches on the facts only when there are no listing vectors", async () => {
+    const { deps } = setup([TARGET, home("H1", { cosine: 0.95 })], { vectors: false });
+    const result = await recommend(deps, "chat", { listing: "1" });
+    expect(result.factsOnly).toBe(true);
+    expect(result.matches![0].points.description).toBe(0);
+    expect(result.instruction).toMatch(/facts only/i);
+  });
+
+  it("matches on the facts only when the target has no description vector", async () => {
+    const { deps } = setup([{ ...TARGET, cosine: null }, home("H2", { cosine: 0.95 })]);
+    expect((await recommend(deps, "chat", { listing: "1" })).factsOnly).toBe(true);
+  });
+
+  it("considers every type when the target has none, and says so", async () => {
+    const { deps } = setup([{ ...TARGET, L_Type_: null }, home("I1", { L_Type_: "Condominium" })]);
+    const result = await recommend(deps, "chat", { listing: "1" });
+    expect(ids(result)).toEqual(["I1"]);
+    expect(result.instruction).toMatch(/no home type/i);
+    expect(result.priceCheck).toEqual({ outcome: "missing", field: "type" });
+  });
+
+  it("saves the matches as the last cards shown, so 'more like the third one' works next", async () => {
+    const { deps } = setup([TARGET, home("J1", { cosine: 0.95 }), home("J2", { cosine: 0.9 })]);
+    await recommend(deps, "chat", { listing: "1" });
+    expect(deps.store.getShown("chat")).toEqual([
+      { n: 1, listingId: "J1" },
+      { n: 2, listingId: "J2" },
+    ]);
+  });
+
+  it("adds a price check, written out in code", async () => {
+    const { deps } = setup([{ ...TARGET, L_SystemPrice: 795_000 }, home("K1")]);
+    const result = await recommend(deps, "chat", { listing: "1" });
+    expect(result.priceCheck).toMatchObject({ outcome: "ok", sales: 5, askingPerSqft: 530, medianPerSqft: 500, diffPct: 6, direction: "above" });
+    expect(result.priceCheckText).toBe(
+      "Price check: 12 Example Ln is asking $530 per sq ft, about 6% above the typical $500 per sq ft of 5 similar homes " +
+        "sold in Sampleton (March 18 – September 17, 2026). This is market data, not an appraisal.",
+    );
+  });
+
+  it("uses every spelling of the target's city, for the price check and for same-city points", async () => {
+    const target = { ...TARGET, L_City: "29 Palms" };
+    const { deps, queries } = setup([target, home("L1", { L_City: "Twentynine Palms" })]);
+    const result = await recommend(deps, "chat", { listing: "1" });
+    const sales = queries.find((q) => q.sql.includes("FROM california_sold") && !q.sql.includes("MIN("))!;
+    expect(sales.params.slice(0, 2)).toEqual(["29 Palms", "Twentynine Palms"]);
+    expect(result.matches![0].points.city).toBe(15);
+  });
+
+  it("declines the sensitive part of the message and still recommends", async () => {
+    const { deps } = setup([TARGET, home("M1")]);
+    const result = await recommend(deps, "chat", { listing: "1" }, "more like the first one but in a safer area");
+    expect(result).toMatchObject({ outcome: "ok", declinedPart: "safety" });
+    expect(result.instruction).toMatch(/^First decline that part/);
+  });
+
+  it("says when no other home of that type is for sale", async () => {
+    const { deps } = setup([TARGET, home("N1", { L_Type_: "Condominium" })]);
+    const result = await recommend(deps, "chat", { listing: "1" });
+    expect(result.outcome).toBe("no_matches");
+    expect(deps.store.getShown("chat")).toEqual([{ n: 1, listingId: "T1" }]);
+  });
+
+  it("passes on a lookup that needs the user", async () => {
+    const { deps } = setup([TARGET, home("O1")]);
+    expect((await recommend(deps, "chat", { listing: "7" })).outcome).toBe("needs_listing");
+    expect((await recommend(deps, "chat", {})).outcome).toBe("needs_listing");
+    expect((await recommend(deps, "chat", null)).outcome).toBe("needs_listing");
+  });
+});
+
+describe("priceCheckSentence", () => {
+  const ok = { outcome: "ok", sales: 12, askingPerSqft: 501, medianPerSqft: 500, diffPct: 0, from: "2025-12-01", to: "2026-03-03" } as const;
+
+  it("says about the same under 2%, and gives both years when the dates span two", () => {
+    expect(priceCheckSentence({ ...ok, direction: "about" }, "12 Example Ln", "Sampleton")).toBe(
+      "Price check: 12 Example Ln is asking $501 per sq ft, about the same as the typical $500 per sq ft of 12 similar homes " +
+        "sold in Sampleton (December 1, 2025 – March 3, 2026). This is market data, not an appraisal.",
+    );
+  });
+
+  it("says below without a minus sign", () => {
+    expect(priceCheckSentence({ ...ok, askingPerSqft: 480, diffPct: -4, direction: "below" }, "12 Example Ln", "Sampleton")).toMatch(
+      /asking \$480 per sq ft, about 4% below the typical \$500/,
+    );
+  });
+
+  it("says when too few similar homes sold, or a fact is missing", () => {
+    expect(priceCheckSentence({ outcome: "too_few", sales: 1 }, "12 Example Ln", "Sampleton")).toBe(
+      "Price check: only 1 similar home has sold in Sampleton in the data, too few to compare its price with.",
+    );
+    expect(priceCheckSentence({ outcome: "missing", field: "size" }, "12 Example Ln", "Sampleton")).toBe(
+      "Price check: not available, because the listing has no size listed.",
+    );
+  });
+});

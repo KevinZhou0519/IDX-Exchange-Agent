@@ -1,8 +1,18 @@
-// "More like this one": finds the listing the user means, then (Milestone 2)
-// the most similar active listings and a price check.
-import type { ListingRow } from "./cards.ts";
+// "More like this one": finds the listing the user means, then the most
+// similar active listings by the handbook's score, and a price check against
+// similar sold homes. recommend() is the service behind the mls_recommend tool.
+import { formatCard, type ListingRow } from "./cards.ts";
+import { stripContacts } from "./embedding-text.ts";
+import { dateName, windowOf } from "./market.ts";
+import { matchCity } from "./match.ts";
+import { priceCheck, sizeBand, type PriceCheck } from "./price-check.ts";
+import { vectorOf, type VectorIndex } from "./rank.ts";
+import { scoreCandidate, similarBecause, type Facts, type Points } from "./recommend-score.ts";
+import { similarRemarks } from "./relevance.ts";
 import type { SearchDeps } from "./search.ts";
-import { targetByAddress, targetById, targetByMls } from "./sql.ts";
+import { declineFirst } from "./semantic.ts";
+import type { SensitiveTopic } from "./wishes-text.ts";
+import { listingsByIds, recommendCandidates, similarSales, targetByAddress, targetById, targetByMls } from "./sql.ts";
 
 export type TargetRow = ListingRow & { L_ListingID: string; L_Type_: string | null };
 
@@ -81,4 +91,211 @@ export async function findTarget(deps: SearchDeps, sessionKey: string, ref: unkn
       : { outcome: "not_found", reason: `No home for sale has MLS# ${mls[1]}. It may have sold; offer a search.` };
   }
   return byAddress(deps, text);
+}
+
+export const RECOMMEND_RESULTS = 5;
+/** Best-scoring candidates read in full, so near-copies can be skipped and 5 still remain. */
+const CARD_POOL = 15;
+/** Description text kept with each match for the model to say what is alike. */
+const MATCH_REMARKS_CHARS = 300;
+
+export type RecommendDeps = SearchDeps & { vectors: () => VectorIndex | null };
+
+export type RecommendMatch = { listingId: string; card: string; remarks: string; points: Points; because: string[] };
+
+export type RecommendResult = {
+  outcome: "ok" | "no_matches" | "needs_listing" | "not_found" | "ambiguous";
+  instruction: string;
+  target?: { listingId: string; address: string; city: string; mls: string };
+  matches?: RecommendMatch[];
+  text?: string;
+  priceCheck?: PriceCheck;
+  priceCheckText?: string;
+  candidates?: TargetCandidate[];
+  declinedPart?: SensitiveTopic;
+  factsOnly?: boolean;
+};
+
+type CandidateRow = Pick<ListingRow, "L_Address" | "L_City" | "L_SystemPrice" | "L_Keyword2" | "LM_Int2_3"> & { L_ListingID: string };
+
+const numberOf = (v: number | string | null | undefined): number | null => {
+  const n = v === null || v === undefined || v === "" ? NaN : Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+const key = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
+const dollars = (n: number) => `$${n.toLocaleString("en-US")}`;
+
+function factsOf(row: CandidateRow): Facts {
+  return { price: numberOf(row.L_SystemPrice), beds: numberOf(row.L_Keyword2), sqft: numberOf(row.LM_Int2_3), city: row.L_City };
+}
+
+/** Every dataset spelling of the target's city ("29 Palms" and "Twentynine Palms"). */
+function cityNames(deps: SearchDeps, city: string): string[] {
+  const match = matchCity(city, deps.vocab);
+  return "values" in match && (match.kind === "exact" || match.kind === "alias") ? match.values : [city];
+}
+
+function dot(a: Float32Array, b: Float32Array): number {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += a[i] * b[i];
+  return sum;
+}
+
+function dateRange(first: string, last: string): string {
+  const from = dateName(first);
+  return first.slice(0, 4) === last.slice(0, 4) ? `${from.replace(/, \d{4}$/, "")} – ${dateName(last)}` : `${from} – ${dateName(last)}`;
+}
+
+const NOT_APPRAISAL = "This is market data, not an appraisal.";
+
+/** The price check in words, so the model quotes it instead of doing math. */
+export function priceCheckSentence(check: PriceCheck, address: string, city: string): string {
+  switch (check.outcome) {
+    case "ok": {
+      const compared =
+        check.direction === "about"
+          ? `about the same as the typical ${dollars(check.medianPerSqft)} per sq ft`
+          : `about ${Math.abs(check.diffPct)}% ${check.direction} the typical ${dollars(check.medianPerSqft)} per sq ft`;
+      return (
+        `Price check: ${address} is asking ${dollars(check.askingPerSqft)} per sq ft, ${compared} of ${check.sales} similar homes ` +
+        `sold in ${city} (${dateRange(check.from, check.to)}). ${NOT_APPRAISAL}`
+      );
+    }
+    case "too_few":
+      return `Price check: only ${check.sales} similar ${check.sales === 1 ? "home has" : "homes have"} sold in ${city} in the data, too few to compare its price with.`;
+    case "missing":
+      return `Price check: not available, because the listing has no ${check.field === "type" ? "home type" : check.field} listed.`;
+  }
+}
+
+async function checkPrice(deps: RecommendDeps, target: TargetRow, names: string[]): Promise<PriceCheck> {
+  const price = numberOf(target.L_SystemPrice);
+  const sqft = numberOf(target.LM_Int2_3);
+  if (!price || price <= 0) return { outcome: "missing", field: "price" };
+  if (!sqft || sqft <= 0) return { outcome: "missing", field: "size" };
+  if (!target.L_Type_) return { outcome: "missing", field: "type" };
+  if (!names.length) return { outcome: "missing", field: "city" };
+  const [min, max] = sizeBand(sqft);
+  const [sales, window] = await Promise.all([
+    deps.db.query<{ ClosePrice: number; LivingArea: number }>(similarSales(names, target.L_Type_, min, max)),
+    windowOf(deps.db),
+  ]);
+  return priceCheck({ price, sqft }, sales, window);
+}
+
+/** The best-scoring candidates, best first: total points, then description points, then ID. */
+function rank(deps: RecommendDeps, target: TargetRow, rows: CandidateRow[], names: string[]) {
+  const index = deps.vectors();
+  const targetVector = index ? vectorOf(index, target.L_ListingID) : null;
+  const sameCity = new Set(names.map(key));
+  const targetFacts = factsOf(target);
+  const targetPlace = `${key(target.L_Address)}|${key(target.L_City)}`;
+  const seen = new Set<string>();
+  const scored: { row: CandidateRow; points: Points; facts: Facts }[] = [];
+  for (const row of rows) {
+    if (seen.has(row.L_ListingID)) continue; // a listing stored twice
+    seen.add(row.L_ListingID);
+    if (`${key(row.L_Address)}|${key(row.L_City)}` === targetPlace) continue; // the same home relisted
+    const facts = factsOf(row);
+    // Another spelling of the target's city is the same city.
+    if (sameCity.has(key(facts.city))) facts.city = target.L_City;
+    const vector = targetVector && index ? vectorOf(index, row.L_ListingID) : null;
+    const cosine = targetVector && vector ? dot(targetVector, vector) : null;
+    scored.push({ row, facts, points: scoreCandidate(targetFacts, facts, cosine) });
+  }
+  scored.sort(
+    (a, b) =>
+      b.points.total - a.points.total ||
+      b.points.description - a.points.description ||
+      (a.row.L_ListingID < b.row.L_ListingID ? -1 : a.row.L_ListingID > b.row.L_ListingID ? 1 : 0),
+  );
+  return { scored, factsOnly: !targetVector };
+}
+
+/**
+ * The 5 active listings most like the one the user means, with why each is
+ * similar, and a price check of that listing against similar sold homes.
+ */
+export async function recommend(deps: RecommendDeps, sessionKey: string, input: unknown, realText?: string): Promise<RecommendResult> {
+  const result = await recommendFor(deps, sessionKey, input);
+  const decline = declineFirst(realText, input, result.instruction);
+  return decline ? { ...result, ...decline } : result;
+}
+
+async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unknown): Promise<RecommendResult> {
+  const ref = input && typeof input === "object" ? (input as { listing?: unknown }).listing : undefined;
+  const found = await findTarget(deps, sessionKey, ref);
+  if (found.outcome === "ambiguous") {
+    return {
+      outcome: "ambiguous",
+      candidates: found.candidates,
+      instruction: "Several homes match that address. List `candidates` (address, city, MLS#) and ask which one they mean.",
+    };
+  }
+  if (found.outcome !== "ok") return { outcome: found.outcome, instruction: found.reason };
+
+  const target = found.target;
+  const address = target.L_Address ?? "this home";
+  const city = target.L_City?.trim() ?? "";
+  const names = city ? cityNames(deps, city) : [];
+  const summary = { listingId: target.L_ListingID, address, city, mls: target.L_DisplayId ?? "" };
+
+  const rows = await deps.db.query<CandidateRow>(recommendCandidates(target.L_Type_ || null, target.L_ListingID));
+  const { scored, factsOnly } = rank(deps, target, rows, names);
+  const pool = scored.slice(0, CARD_POOL);
+  const cards = pool.length ? await deps.db.query<ListingRow & { L_ListingID: string }>(listingsByIds(pool.map((s) => s.row.L_ListingID))) : [];
+  const cardOf = new Map(cards.map((c) => [c.L_ListingID, c]));
+
+  const texts = [stripContacts(target.L_Remarks ?? "")];
+  const matches: RecommendMatch[] = [];
+  for (const { row, points, facts } of pool) {
+    const card = cardOf.get(row.L_ListingID);
+    if (!card) continue; // left the table since the candidates were read
+    const remarks = stripContacts(card.L_Remarks ?? "");
+    if (texts.some((earlier) => similarRemarks(earlier, remarks))) continue; // the target relisted, or a near-copy shown already
+    texts.push(remarks);
+    const because = similarBecause(factsOf(target), facts, points);
+    matches.push({
+      listingId: row.L_ListingID,
+      card: `${formatCard(card, matches.length + 1)}\n   Similar because: ${because.join(", ") || "the closest available"}`,
+      remarks: remarks.slice(0, MATCH_REMARKS_CHARS),
+      points,
+      because,
+    });
+    if (matches.length === RECOMMEND_RESULTS) break;
+  }
+
+  const check = await checkPrice(deps, target, names);
+  const checkText = priceCheckSentence(check, address, city);
+  if (!matches.length) {
+    return {
+      outcome: "no_matches",
+      target: summary,
+      priceCheck: check,
+      priceCheckText: checkText,
+      instruction:
+        `Say no other ${target.L_Type_ ? "home of the same type" : "home"} like ${address} is for sale right now, ` +
+        "then give `priceCheckText` word for word, and offer a new search.",
+    };
+  }
+
+  deps.store.saveShown(sessionKey, matches.map((m, i) => ({ n: i + 1, listingId: m.listingId })));
+  const notes = [
+    factsOnly ? "These were matched on the facts only (price, beds, city, size): say so in one short sentence." : "",
+    target.L_Type_ ? "" : "The listing has no home type, so homes of every type were considered: say so in one short sentence.",
+  ].filter(Boolean);
+  return {
+    outcome: "ok",
+    target: summary,
+    matches,
+    text: matches.map((m) => m.card).join("\n\n"),
+    priceCheck: check,
+    priceCheckText: checkText,
+    factsOnly,
+    instruction: [
+      `Start with one line: "Homes like ${address}:". Then send \`text\` exactly as it is, with each card's "Similar because" line.`,
+      ...notes,
+      "Then give `priceCheckText` word for word. Never call a price high, low, a good deal or what it is worth, and never suggest an offer.",
+    ].join(" "),
+  };
 }

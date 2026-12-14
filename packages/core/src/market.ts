@@ -145,7 +145,7 @@ function trend(from: number | null, to: number | null): Trend | null {
 }
 
 const monthName = (month: string) => `${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
-const dateName = (date: string) => `${MONTH_NAMES[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}, ${date.slice(0, 4)}`;
+export const dateName = (date: string) => `${MONTH_NAMES[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}, ${date.slice(0, 4)}`;
 
 /** The full market report for one city. `active` is homes for sale now, by type. */
 export function buildReport(
@@ -256,7 +256,7 @@ const refuse = (outcome: "needs_city" | "needs_retry" | "too_many", instruction:
 
 /** The sold data's date range never changes while the gateway runs, so it is read once per database. */
 const windows = new WeakMap<Db, Promise<{ first: string; last: string }>>();
-function windowOf(db: Db): Promise<{ first: string; last: string }> {
+export function windowOf(db: Db): Promise<{ first: string; last: string }> {
   let window = windows.get(db);
   if (!window) {
     window = db.query<{ first: string; last: string }>(dataWindow()).then(([row]) => row);

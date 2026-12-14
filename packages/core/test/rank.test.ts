@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createVectorStore, fuseRankings, indexFromStore, normalize, rankByVector, type VectorIndex } from "../src/index.ts";
+import { createVectorStore, fuseRankings, indexFromStore, normalize, rankByVector, vectorOf, type VectorIndex } from "../src/index.ts";
 
 const vec = (...xs: number[]) => normalize(Float32Array.from(xs));
 
@@ -58,5 +58,13 @@ describe("indexFromStore", () => {
     const store = createVectorStore(join(mkdtempSync(join(tmpdir(), "idx-rank-")), "e.sqlite"), "m", 2);
     store.put([{ id: "A", hash: "h", vector: vec(1, 0) }]);
     expect(indexFromStore(store, "m", 2)).toMatchObject({ ids: ["A"], dimensions: 2, model: "m" });
+  });
+});
+
+describe("vectorOf", () => {
+  it("returns one listing's vector, or null when it has none", () => {
+    const index: VectorIndex = { ids: ["a", "b"], matrix: new Float32Array([1, 0, 0, 1]), dimensions: 2, model: "fake" };
+    expect([...vectorOf(index, "b")!]).toEqual([0, 1]);
+    expect(vectorOf(index, "missing")).toBeNull();
   });
 });

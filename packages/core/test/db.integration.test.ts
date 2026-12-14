@@ -32,6 +32,7 @@ import {
   type ListingRow,
   type ResolvedFilters,
   type SoldRow,
+  recommendCandidates,
   similarSales,
   sizeBand,
   targetByAddress,
@@ -299,5 +300,23 @@ describe.skipIf(!available)("price check sales on the real data", () => {
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) expect(Number(r.LivingArea)).toBeGreaterThanOrEqual(min);
     for (const r of rows) expect(Number(r.LivingArea)).toBeLessThanOrEqual(max);
+  });
+});
+
+describe.skipIf(!available)("recommendation candidates on the real data", () => {
+  it("are all of the target's type and never the target", async () => {
+    const [target] = await db.query<TargetRow>({
+      sql: "SELECT L_ListingID, L_Type_ FROM rets_property WHERE L_Type_ = 'Condominium' ORDER BY id LIMIT 1 OFFSET 200",
+      params: [],
+    });
+    const rows = await db.query<{ L_ListingID: string }>(recommendCandidates(target.L_Type_, target.L_ListingID));
+    expect(rows.length).toBeGreaterThan(100);
+    expect(rows.map((r) => r.L_ListingID)).not.toContain(target.L_ListingID);
+    const ids = rows.slice(0, 500).map((r) => r.L_ListingID);
+    const types = await db.query<{ L_Type_: string }>({
+      sql: `SELECT DISTINCT L_Type_ FROM rets_property WHERE L_ListingID IN (${ids.map(() => "?").join(", ")})`,
+      params: ids,
+    });
+    expect(types.map((t) => t.L_Type_)).toEqual(["Condominium"]);
   });
 });
