@@ -278,7 +278,7 @@ describe.skipIf(!available)("target lookup on the real data", () => {
     expect(byId[0]).toMatchObject({ L_ListingID: sample.L_ListingID, L_Type_: sample.L_Type_ });
     const byMls = await db.query<TargetRow>(targetByMls(sample.L_DisplayId!));
     expect(byMls.map((r) => r.L_ListingID)).toContain(sample.L_ListingID);
-    const byAddress = await db.query<TargetRow>(targetByAddress(sample.L_Address!.toLowerCase(), sample.L_City!.toUpperCase(), 4));
+    const byAddress = await db.query<TargetRow>(targetByAddress(sample.L_Address!.toLowerCase(), [sample.L_City!.toUpperCase()], 4));
     expect(byAddress.map((r) => r.L_ListingID)).toContain(sample.L_ListingID);
   });
 });

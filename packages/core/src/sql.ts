@@ -159,10 +159,13 @@ export function similarSalesNear(lat: number, lon: number, miles: number, type: 
 }
 
 /** Listings whose address contains `street` (and in `city`, when given); one more than `limit` shows there are more. */
-export function targetByAddress(street: string, city: string | undefined, limit: number): Sql {
+export function targetByAddress(street: string, cities: string[], limit: number): Sql {
   const like = `%${street.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  return city
-    ? { sql: `SELECT ${TARGET_COLUMNS} FROM rets_property WHERE L_Address LIKE ? AND L_City = ? ORDER BY id LIMIT ?`, params: [like, city, limit] }
+  return cities.length
+    ? {
+        sql: `SELECT ${TARGET_COLUMNS} FROM rets_property WHERE L_Address LIKE ? AND L_City IN (${cities.map(() => "?").join(", ")}) ORDER BY id LIMIT ?`,
+        params: [like, ...cities, limit],
+      }
     : { sql: `SELECT ${TARGET_COLUMNS} FROM rets_property WHERE L_Address LIKE ? ORDER BY id LIMIT ?`, params: [like, limit] };
 }
 

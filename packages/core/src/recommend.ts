@@ -9,8 +9,9 @@ import { priceCheck, sizeBand, type PriceCheck } from "./price-check.ts";
 import { vectorOf, type VectorIndex } from "./rank.ts";
 import { scoreCandidate, similarBecause, withinPriceCap, type Facts, type Points } from "./recommend-score.ts";
 import { similarRemarks } from "./relevance.ts";
-import type { SearchDeps } from "./search.ts";
+import { searchKey, type SearchDeps } from "./search.ts";
 import { declineFirst } from "./semantic.ts";
+import type { ShownListing } from "./store.ts";
 import type { SensitiveTopic } from "./wishes-text.ts";
 import { PAGE_SIZE, listingsByIds, listingsPage, recommendCandidates, similarSales, similarSalesNear, targetByAddress, targetById, targetByMls } from "./sql.ts";
 
@@ -57,7 +58,7 @@ async function byCardNumber(deps: SearchDeps, sessionKey: string, n: number): Pr
     };
   }
   const card = shown.find((c) => c.n === n);
-  if (!card) return byResultNumber(deps, sessionKey, n, shown.map((c) => c.n));
+  if (!card) return byResultNumber(deps, sessionKey, n, shown);
   const [target] = await deps.db.query<TargetRow>(targetById(card.listingId));
   return target
     ? { outcome: "ok", target }
@@ -70,10 +71,13 @@ async function byCardNumber(deps: SearchDeps, sessionKey: string, n: number): Pr
  * number below them (after page 2, "the second one") could mean result 2 or the
  * second card on screen, so that, and anything without a saved search, is asked.
  */
-async function byResultNumber(deps: SearchDeps, sessionKey: string, n: number, shownNumbers: number[]): Promise<TargetLookup> {
+async function byResultNumber(deps: SearchDeps, sessionKey: string, n: number, shown: ShownListing[]): Promise<TargetLookup> {
+  const shownNumbers = shown.map((c) => c.n);
   const notShown = `Card ${n} isn't among the last cards shown (${shownRange(shownNumbers)}).`;
   const saved = deps.store.get(sessionKey);
-  if (!saved || n < Math.max(...shownNumbers)) return { outcome: "needs_listing", reason: `${notShown} ${ASK} ${WAIT}` };
+  // Only cards the saved search itself listed (not recommendations, a description search, or an older search) continue into it.
+  const listedBySaved = !!saved && shown.every((c) => c.search === searchKey(saved.filters));
+  if (!listedBySaved || n < Math.max(...shownNumbers)) return { outcome: "needs_listing", reason: `${notShown} ${ASK} ${WAIT}` };
   const rows = await deps.db.query<ListingRow>(listingsPage(saved.filters, Math.ceil(n / PAGE_SIZE)));
   const id = rows[(n - 1) % PAGE_SIZE]?.L_ListingID;
   if (!id) return { outcome: "needs_listing", reason: `Card ${n} is past the last result of the search. ${ASK} ${WAIT}` };
@@ -84,9 +88,17 @@ async function byResultNumber(deps: SearchDeps, sessionKey: string, n: number, s
 async function byAddress(deps: SearchDeps, text: string): Promise<TargetLookup> {
   const comma = text.indexOf(",");
   const street = (comma < 0 ? text : text.slice(0, comma)).trim();
-  const city = comma < 0 ? undefined : text.slice(comma + 1).trim() || undefined;
+  // Cards print "<street>, <City> <ZIP>"; people add ", CA" too. Only the city narrows the search.
+  const city =
+    comma < 0
+      ? ""
+      : text
+          .slice(comma + 1)
+          .replace(/[\s,]*\d{5}(?:-\d{4})?\s*$/, "") // a ZIP
+          .replace(/[\s,]+(?:CA|California)\.?\s*$/i, "") // a state, after a space or comma
+          .trim();
   if (!street) return { outcome: "needs_listing", reason: ASK };
-  const rows = distinct(await deps.db.query<TargetRow>(targetByAddress(street, city, MAX_CANDIDATES + 1)));
+  const rows = distinct(await deps.db.query<TargetRow>(targetByAddress(street, city ? cityNames(deps, city) : [], MAX_CANDIDATES + 1)));
   if (rows.length === 1) return { outcome: "ok", target: rows[0] };
   if (!rows.length) {
     return { outcome: "not_found", reason: `No home for sale matches the address "${text}". Ask them to check it, or offer a search.` };
@@ -290,7 +302,7 @@ function rank(deps: RecommendDeps, target: TargetRow, rows: CandidateRow[], name
   for (const row of rows) {
     if (seen.has(row.L_ListingID)) continue; // a listing stored twice
     seen.add(row.L_ListingID);
-    if (`${key(row.L_Address)}|${key(row.L_City)}` === targetPlace) continue; // the same home relisted
+    if (key(target.L_Address) && `${key(row.L_Address)}|${key(row.L_City)}` === targetPlace) continue; // the same home relisted
     const facts = factsOf(row);
     // Another spelling of the target's city is the same city.
     if (sameCity.has(key(facts.city))) facts.city = target.L_City;

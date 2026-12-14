@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryStore, findTarget, type Counter, type Db, type SearchDeps, type Sql, type TargetRow } from "../src/index.ts";
+import { createMemoryStore, findTarget, searchKey, type Counter, type Db, type ResolvedFilters, type SearchDeps, type Sql, type TargetRow } from "../src/index.ts";
 import { fixtureVocab } from "./fixtures/vocab.ts";
 
 // Made-up listings; never real data.
@@ -33,6 +33,8 @@ const TABLE: TargetRow[] = [
   row("A5", "7 Elm Ave Unit 2", "Sampleton", "100000005"),
   row("A6", "7 Elm Ave Unit 3", "Sampleton", "100000006"),
   row("A7", "7 Elm Ave Unit 4", "Sampleton", "100000007"),
+  row("A8", "3 Desert Rd", "29 Palms", "100000008"),
+  row("A9", "5 Coast Hwy", "Sampleca", "100000009"),
 ];
 
 /** Answers the three lookup queries from TABLE, the way MySQL would (case-insensitive). */
@@ -48,9 +50,9 @@ function fakeDb(): Db {
       }
       if (q.sql.includes("L_Address LIKE ?")) {
         const street = lower(q.params[0]).replace(/^%|%$/g, "").replace(/\\([%_\\])/g, "$1");
-        const city = q.sql.includes("L_City = ?") ? lower(q.params[1]) : null;
+        const cities = q.sql.includes("L_City IN") ? q.params.slice(1, -1).map(lower) : q.sql.includes("L_City = ?") ? [lower(q.params[1])] : null;
         const limit = Number(q.params.at(-1));
-        return TABLE.filter((r) => lower(r.L_Address).includes(street) && (city === null || lower(r.L_City) === city)).slice(0, limit) as T[];
+        return TABLE.filter((r) => lower(r.L_Address).includes(street) && (cities === null || cities.includes(lower(r.L_City)))).slice(0, limit) as T[];
       }
       throw new Error(`unexpected query: ${q.sql}`);
     },
@@ -60,7 +62,9 @@ function fakeDb(): Db {
 
 const counter: Counter = { count: async () => 0, facet: async () => [], priceQuartiles: async () => [0, 0, 0] };
 const setup = (): SearchDeps => ({ store: createMemoryStore(), db: fakeDb(), counter, vocab: fixtureVocab });
-const shown = (first: number, ids: string[]) => ids.map((listingId, i) => ({ n: first + i, listingId }));
+const shown = (first: number, ids: string[], search?: ResolvedFilters) =>
+  ids.map((listingId, i) => ({ n: first + i, listingId, ...(search ? { search: searchKey(search) } : {}) }));
+const SEARCH: ResolvedFilters = { sources: {} };
 
 describe("findTarget by card number", () => {
   it("finds the listing on that card among the last cards shown", async () => {
@@ -87,16 +91,32 @@ describe("findTarget by card number", () => {
 
   it("reads a number past the last cards as that result of the saved search, in the order cards are shown", async () => {
     const deps = setup();
-    deps.store.save("chat", { sources: {} });
-    deps.store.saveShown("chat", shown(1, ["A1", "A2", "A3", "A4", "A5"]));
+    deps.store.save("chat", SEARCH);
+    deps.store.saveShown("chat", shown(1, ["A1", "A2", "A3", "A4", "A5"], SEARCH));
     // "Showing 1–5 of 7", then "more like the seventh one".
     expect(await findTarget(deps, "chat", "7")).toMatchObject({ outcome: "ok", target: { L_ListingID: "A7" } });
   });
 
+  it("asks when the last cards came from recommendations or a description search, not the saved search", async () => {
+    const deps = setup();
+    deps.store.save("chat", SEARCH);
+    deps.store.saveShown("chat", shown(1, ["A1", "A2", "A3", "A4", "A5"]));
+    const found = await findTarget(deps, "chat", "7");
+    expect(found.outcome).toBe("needs_listing");
+    expect(found.outcome === "needs_listing" && found.reason).toMatch(/isn't among the last cards shown \(1–5\)/);
+  });
+
+  it("asks when the search changed since its cards were shown", async () => {
+    const deps = setup();
+    deps.store.saveShown("chat", shown(1, ["A1", "A2", "A3", "A4", "A5"], SEARCH));
+    deps.store.save("chat", { sources: {}, maxPrice: 900_000 });
+    expect((await findTarget(deps, "chat", "7")).outcome).toBe("needs_listing");
+  });
+
   it("asks when the number is past the search's last result", async () => {
     const deps = setup();
-    deps.store.save("chat", { sources: {} });
-    deps.store.saveShown("chat", shown(1, ["A1", "A2", "A3", "A4", "A5"]));
+    deps.store.save("chat", SEARCH);
+    deps.store.saveShown("chat", shown(1, ["A1", "A2", "A3", "A4", "A5"], SEARCH));
     const found = await findTarget(deps, "chat", "12");
     expect(found.outcome).toBe("needs_listing");
     expect(found.outcome === "needs_listing" && found.reason).toMatch(/past the last result.*Ask which listing they mean.*Do not call show_listings/);
@@ -155,6 +175,21 @@ describe("findTarget by address", () => {
   it("offers at most 3 when more match", async () => {
     const found = await findTarget(setup(), "chat", "7 Elm Ave");
     expect(found.outcome === "ambiguous" && found.candidates).toHaveLength(3);
+  });
+
+  it.each(["12 Example Ln, Sampleton 90000", "12 Example Ln, Sampleton, CA 90000", "12 Example Ln, Sampleton CA", "12 Example Ln, Sampleton, California 90000-1234"])(
+    "finds a listing when the address carries a ZIP or state, as cards print it: %s",
+    async (ref) => {
+      expect(await findTarget(setup(), "chat", ref)).toMatchObject({ outcome: "ok", target: { L_ListingID: "A1" } });
+    },
+  );
+
+  it.each(["5 Coast Hwy, Sampleca", "5 Coast Hwy, Sampleca, CA 90000"])("keeps a city name that ends in \"ca\": %s", async (ref) => {
+    expect(await findTarget(setup(), "chat", ref)).toMatchObject({ outcome: "ok", target: { L_ListingID: "A9" } });
+  });
+
+  it("finds a listing under another spelling of its city", async () => {
+    expect(await findTarget(setup(), "chat", "3 Desert Rd, Twentynine Palms")).toMatchObject({ outcome: "ok", target: { L_ListingID: "A8" } });
   });
 
   it("treats % and _ in the input as plain text", async () => {

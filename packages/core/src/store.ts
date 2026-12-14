@@ -11,7 +11,12 @@ export const SEARCH_EXPIRY_MS = 24 * 60 * 60 * 1000;
 export type SavedSearch = { filters: ResolvedFilters; updatedAt: number };
 
 /** One card shown to the user: the number printed on it and its listing. */
-export type ShownListing = { n: number; listingId: string };
+export type ShownListing = {
+  n: number;
+  listingId: string;
+  /** Set on cards a filter search listed: which search (see searchKey), so a number past them can be looked up in it. */
+  search?: string;
+};
 
 export interface SearchStore {
   get(sessionKey: string): SavedSearch | undefined;

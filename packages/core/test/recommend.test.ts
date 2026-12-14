@@ -366,3 +366,12 @@ describe("milesBetween", () => {
     expect(milesBetween({ lat: 34.0522, lon: -118.2437 }, { lat: 32.7157, lon: -117.1611 })).toBeCloseTo(111, -1);
   });
 });
+
+describe("listings without an address", () => {
+  it("are not taken for relistings of a target that has no address either", async () => {
+    const target = { ...TARGET, L_Address: null };
+    const { deps } = setup([target, home("N1", { L_Address: null }), home("N2", { L_Address: "" })]);
+    const result = await recommend(deps, "chat", { listing: "1" });
+    expect(result.matches!.map((m) => m.listingId).sort()).toEqual(["N1", "N2"]);
+  });
+});

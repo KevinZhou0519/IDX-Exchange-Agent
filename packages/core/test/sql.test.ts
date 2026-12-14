@@ -118,14 +118,16 @@ describe("soldComps", () => {
 
 describe("targetByAddress", () => {
   it("matches the street anywhere in the address, with % _ and \\ in the input taken literally", () => {
-    expect(targetByAddress("50%_off\\", undefined, 4)).toEqual({
+    expect(targetByAddress("50%_off\\", [], 4)).toEqual({
       sql: expect.stringMatching(/WHERE L_Address LIKE \? ORDER BY id LIMIT \?$/),
       params: ["%50\\%\\_off\\\\%", 4],
     });
   });
 
-  it("narrows by city when one is given", () => {
-    expect(targetByAddress("12 Example Ln", "Sampleton", 4).params).toEqual(["%12 Example Ln%", "Sampleton", 4]);
+  it("narrows to any spelling of the city when one is given", () => {
+    const q = targetByAddress("12 Example Ln", ["29 Palms", "Twentynine Palms"], 4);
+    expect(q.sql).toMatch(/WHERE L_Address LIKE \? AND L_City IN \(\?, \?\) ORDER BY id LIMIT \?$/);
+    expect(q.params).toEqual(["%12 Example Ln%", "29 Palms", "Twentynine Palms", 4]);
   });
 });
 
