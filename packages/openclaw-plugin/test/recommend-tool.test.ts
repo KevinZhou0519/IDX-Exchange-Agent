@@ -45,7 +45,7 @@ describe("mls_recommend", () => {
   });
 
   it("returns 5 numbered matches with why each is similar, and the price check", async () => {
-    const result = await createTools(deps(), "chat").mls_recommend.execute("t1", { listing: "1" });
+    const result = await createTools(deps(), "chat").mls_recommend.execute("t1", { listing: "1", text: "more like that one" });
     const body = content(result);
     expect(body.outcome).toBe("ok");
     expect(body.matches.map((m: { n: number }) => m.n)).toEqual([1, 2, 3, 4, 5]);
@@ -58,29 +58,36 @@ describe("mls_recommend", () => {
   });
 
   it("matches on the facts only without listing vectors, and says so", async () => {
-    const body = content(await createTools(deps(), "chat").mls_recommend.execute("t1", { listing: "1" }));
+    const body = content(await createTools(deps(), "chat").mls_recommend.execute("t1", { listing: "1", text: "more like that one" }));
     expect(body.factsOnly).toBe(true);
     expect(body.instruction).toMatch(/facts only/);
   });
 
   it("asks which listing when the card number isn't among the last shown", async () => {
-    const body = content(await createTools(deps(), "chat").mls_recommend.execute("t1", { listing: "4" }));
+    const body = content(await createTools(deps(), "chat").mls_recommend.execute("t1", { listing: "4", text: "more like that one" }));
     expect(body.outcome).toBe("needs_listing");
     expect(body.instruction).toMatch(/Ask which listing they mean/);
   });
 
   it("lists the homes an address matches and asks which one", async () => {
-    const body = content(await createTools(deps(), "chat").mls_recommend.execute("t1", { listing: "Example Ave" }));
+    const body = content(await createTools(deps(), "chat").mls_recommend.execute("t1", { listing: "Example Ave", text: "more like that one" }));
     expect(body.outcome).toBe("ambiguous");
     expect(body.candidates).toHaveLength(3);
     expect(body.instruction).toMatch(/ask which one/);
+  });
+
+  it("takes the user's whole message, so a sensitive part is caught even without the real message", async () => {
+    const tool = createTools(deps(), "chat").mls_recommend;
+    expect(tool.parameters.required).toEqual(["listing", "text"]);
+    const body = content(await tool.execute("t1", { listing: "1", text: "something like the first one but in a safer area" }));
+    expect(body).toMatchObject({ outcome: "ok", declinedPart: "safety" });
   });
 
   it("declines a sensitive part of the user's message first", async () => {
     const d = deps();
     const messages = createMessageLog();
     messages.record("chat", "more like the first one but in a safer neighborhood");
-    const body = content(await createTools(d, "chat", messages).mls_recommend.execute("t1", { listing: "1" }));
+    const body = content(await createTools(d, "chat", messages).mls_recommend.execute("t1", { listing: "1", text: "more like that one" }));
     expect(body).toMatchObject({ outcome: "ok", declinedPart: "safety" });
   });
 });

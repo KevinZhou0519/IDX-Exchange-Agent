@@ -10,7 +10,9 @@ the same type for sale (price, beds, city, size and how alike the descriptions
 read), and returns the 5 most similar, each with why. It adds a price check of
 that listing against similar homes sold in the same city.
 
-## 1. Fill in `listing`
+## 1. Fill in `listing` and `text`
+
+`text` is the user's whole message, verbatim. `listing` is one of:
 
 - A card number from the last cards shown: "the second one" → `"2"`,
   "number 4" → `"4"`. Cards keep their number across pages: the first card on
@@ -32,8 +34,9 @@ that listing against similar homes sold in the same city.
 - **`no_matches`**: say no similar home is for sale right now, give
   `priceCheckText`, and offer a new search.
 - **`needs_listing`**: ask which listing they mean, as `instruction` says.
-  Never guess a card number that isn't among the last cards shown, and never
-  fetch cards (`show_listings`) the user hasn't seen to find one: ask first.
+  Never fetch cards (`show_listings`) the user hasn't seen to find one: ask.
+  A number further down the search ("the ninth one" after "Showing 1–5 of 9")
+  is found by `mls_recommend` itself; just pass the number.
 - **`not_found`**: say so as `instruction` says (a listing shown earlier may
   have sold) and offer a new search.
 - **`ambiguous`**: list `candidates` (address, city, MLS#) and ask which one.
@@ -63,7 +66,7 @@ that listing against similar homes sold in the same city.
 
 User: "more like the second one"
 
-Call `mls_recommend` with `listing: "2"`. Then:
+Call `mls_recommend` with `listing: "2"` and `text: "more like the second one"`. Then:
 
 ```
 Homes like 40 Oak St:

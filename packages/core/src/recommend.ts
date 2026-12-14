@@ -12,7 +12,7 @@ import { similarRemarks } from "./relevance.ts";
 import type { SearchDeps } from "./search.ts";
 import { declineFirst } from "./semantic.ts";
 import type { SensitiveTopic } from "./wishes-text.ts";
-import { listingsByIds, recommendCandidates, similarSales, targetByAddress, targetById, targetByMls } from "./sql.ts";
+import { PAGE_SIZE, listingsByIds, listingsPage, recommendCandidates, similarSales, targetByAddress, targetById, targetByMls } from "./sql.ts";
 
 export type TargetRow = ListingRow & { L_ListingID: string; L_Type_: string | null };
 
@@ -52,16 +52,28 @@ async function byCardNumber(deps: SearchDeps, sessionKey: string, n: number): Pr
     };
   }
   const card = shown.find((c) => c.n === n);
-  if (!card) {
-    return {
-      outcome: "needs_listing",
-      reason: `Card ${n} isn't among the last cards shown (${shownRange(shown.map((c) => c.n))}). ${ASK} ${WAIT}`,
-    };
-  }
+  if (!card) return byResultNumber(deps, sessionKey, n, shown.map((c) => c.n));
   const [target] = await deps.db.query<TargetRow>(targetById(card.listingId));
   return target
     ? { outcome: "ok", target }
     : { outcome: "not_found", reason: `Card ${n} is no longer for sale. Offer a new search.` };
+}
+
+/**
+ * A number past the last cards shown ("the ninth one" after "Showing 1–5 of 9")
+ * is that result of the saved search, in the order its cards are shown. A
+ * number below them (after page 2, "the second one") could mean result 2 or the
+ * second card on screen, so that, and anything without a saved search, is asked.
+ */
+async function byResultNumber(deps: SearchDeps, sessionKey: string, n: number, shownNumbers: number[]): Promise<TargetLookup> {
+  const notShown = `Card ${n} isn't among the last cards shown (${shownRange(shownNumbers)}).`;
+  const saved = deps.store.get(sessionKey);
+  if (!saved || n < Math.max(...shownNumbers)) return { outcome: "needs_listing", reason: `${notShown} ${ASK} ${WAIT}` };
+  const rows = await deps.db.query<ListingRow>(listingsPage(saved.filters, Math.ceil(n / PAGE_SIZE)));
+  const id = rows[(n - 1) % PAGE_SIZE]?.L_ListingID;
+  if (!id) return { outcome: "needs_listing", reason: `Card ${n} is past the last result of the search. ${ASK} ${WAIT}` };
+  const [target] = await deps.db.query<TargetRow>(targetById(id));
+  return target ? { outcome: "ok", target } : { outcome: "not_found", reason: `Result ${n} is no longer for sale. Offer a new search.` };
 }
 
 async function byAddress(deps: SearchDeps, text: string): Promise<TargetLookup> {

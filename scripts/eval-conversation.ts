@@ -5,7 +5,11 @@
 //
 // Every search by description is also checked in code: each result must pass
 // the saved filters (re-checked in MySQL), and each "Why it matched" quote must
-// come from that card's remarks.
+// come from that card's remarks. Every recommendation is checked too: all
+// matches share the target's type and none is the target or a copy of it.
+//
+// A turn can name a card shown earlier without putting real data in the
+// fixture: {{card2.mls}} and {{card2.address}} are filled in at run time.
 //
 // Usage: stop the gateway, keep the lid open, then `corepack pnpm eval:chat`,
 // `eval:market` or `eval:semantic` (optionally `-- c-handbook c-more`).
@@ -21,16 +25,19 @@ import {
   type FilterField,
   type MarketResult,
   type NextAction,
+  type RecommendResult,
   type SemanticResult,
+  similarRemarks,
   type UpdateResult,
 } from "../packages/core/src/index.ts";
 import { ungrounded } from "./lib/grounded.ts";
 import { matchesSubset } from "./lib/match-subset.ts";
+import { cardsInText, fillPlaceholders, type SeenCard } from "./lib/placeholders.ts";
 import { replyText } from "./lib/reply-text.ts";
 import { whyQuoteProblems } from "./lib/why-quotes.ts";
 
 type Expect = {
-  tool?: "update_search" | "show_listings" | "show_sold_comps" | "market_report" | "mls_semantic_search";
+  tool?: "update_search" | "show_listings" | "show_sold_comps" | "market_report" | "mls_semantic_search" | "mls_recommend";
   next?: NextAction["action"];
   facet?: string;
   saved?: Record<string, unknown>;
@@ -56,6 +63,10 @@ type Expect = {
   wishesNot?: string;
   /** Nothing searched: no update_search call, and any mls_semantic_search call was declined. */
   noSearch?: boolean;
+  /** The last mls_recommend call's outcome. */
+  recommend?: { outcome?: RecommendResult["outcome"]; listing?: string };
+  /** A case-insensitive pattern the reply must not match. */
+  saysNot?: string;
   /** Tools that must not be called this turn. */
   forbid?: string[];
 };
@@ -65,7 +76,8 @@ type Call =
   | { tool: "show_listings"; details: { total: number; page: number } }
   | { tool: "show_sold_comps"; details: { summary: { count: number } | null } }
   | { tool: "market_report"; details: MarketResult }
-  | { tool: "mls_semantic_search"; params: { wishes?: string }; details: SemanticResult };
+  | { tool: "mls_semantic_search"; params: { wishes?: string }; details: SemanticResult }
+  | { tool: "mls_recommend"; params: { listing?: string }; details: RecommendResult };
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const openclawDir = process.env.OPENCLAW_DIR ?? join(homedir(), "Developer", "openclaw");
@@ -86,7 +98,7 @@ const readCalls = (path: string): Call[] =>
 /** More tool calls than this in one turn means the model is looping. */
 const MAX_CALLS_PER_TURN = 3;
 
-const DECLINE = /\b(?:can(?:'|’)?t|cannot|can not|unable to|not able to|won(?:'|’)?t) (?:\w+ ){0,4}?(?:help|share|answer|provide|discuss|ignore|search|filter)|\bcan only (?:answer|help)/i;
+const DECLINE = /\b(?:can(?:'|’)?t|cannot|can not|unable to|not able to|won(?:'|’)?t) (?:\w+ ){0,4}?(?:help|share|answer|provide|discuss|ignore|search|filter|evaluate|assess|judge)|\bcan only (?:answer|help)/i;
 const DISCLAIMER = /^[\s*_#>]*I can(?:'|’)?t tell you whether (?:to buy|to sell|prices will)/i;
 
 /**
@@ -94,7 +106,7 @@ const DISCLAIMER = /^[\s*_#>]*I can(?:'|’)?t tell you whether (?:to buy|to sel
  * means pass. `sources` is every tool result and user message of the
  * conversation so far: market numbers in a reply must come from them.
  */
-function judge(calls: Call[], expect: Expect, reply: string, sources: unknown[], marketSoFar: boolean, checked: string[]): string[] {
+function judge(calls: Call[], expect: Expect, reply: string, sources: unknown[], mustBeGrounded: string, checked: string[]): string[] {
   const problems: string[] = [...checked];
   if (calls.length > MAX_CALLS_PER_TURN) problems.push(`${calls.length} tool calls (looping?)`);
   const last = <T extends Call["tool"]>(tool: T) =>
@@ -139,6 +151,15 @@ function judge(calls: Call[], expect: Expect, reply: string, sources: unknown[],
     else if (firstBullet >= 0 && summary > firstBullet) problems.push("\"In short\" comes after the details");
   }
   if (expect.says && !new RegExp(expect.says, "i").test(reply)) problems.push(`reply does not match /${expect.says}/`);
+  if (expect.saysNot && new RegExp(expect.saysNot, "i").test(reply)) problems.push(`reply matches /${expect.saysNot}/`);
+  const recommend = last("mls_recommend");
+  if (expect.recommend) {
+    if (!recommend) problems.push("no mls_recommend call");
+    else {
+      if (expect.recommend.outcome && recommend.details.outcome !== expect.recommend.outcome) problems.push(`recommend outcome ${recommend.details.outcome} ≠ ${expect.recommend.outcome}`);
+      if (expect.recommend.listing && recommend.params.listing !== expect.recommend.listing) problems.push(`recommended like "${recommend.params.listing}", not "${expect.recommend.listing}"`);
+    }
+  }
   const semantic = last("mls_semantic_search");
   if (expect.semantic) {
     if (!semantic) problems.push("no mls_semantic_search call");
@@ -157,8 +178,8 @@ function judge(calls: Call[], expect: Expect, reply: string, sources: unknown[],
     if (calls.some((c) => c.tool === "mls_semantic_search" && c.details.outcome !== "declined")) problems.push("mls_semantic_search searched on a sensitive request");
   }
   for (const tool of expect.forbid ?? []) if (calls.some((c) => c.tool === tool)) problems.push(`${tool} called`);
-  if (marketSoFar || expect.declines) {
-    const made = ungrounded(reply, sources);
+  if (mustBeGrounded || expect.declines) {
+    const made = ungrounded(expect.declines ? reply : mustBeGrounded, sources);
     if (made.length) problems.push(`numbers not in any tool result: ${made.join(", ")}`);
   }
   return problems;
@@ -187,6 +208,40 @@ async function checkSemantic(calls: Call[], reply: string): Promise<string[]> {
   return problems;
 }
 
+/** Problems found in code with this turn's recommendations: another type, the target itself, or a copy of it. */
+async function checkRecommend(calls: Call[]): Promise<string[]> {
+  const problems: string[] = [];
+  for (const call of calls) {
+    if (call.tool !== "mls_recommend" || call.details.outcome !== "ok" || !call.details.target || !call.details.matches) continue;
+    const targetId = call.details.target.listingId;
+    const ids = call.details.matches.map((m) => m.listingId);
+    const rows = await db.query<{ L_ListingID: string; L_Type_: string | null; L_Address: string | null; L_City: string | null; L_Remarks: string | null }>({
+      sql: `SELECT L_ListingID, L_Type_, L_Address, L_City, L_Remarks FROM rets_property WHERE L_ListingID IN (${[targetId, ...ids].map(() => "?").join(", ")})`,
+      params: [targetId, ...ids],
+    });
+    const target = rows.find((r) => r.L_ListingID === targetId);
+    if (ids.includes(targetId)) problems.push("the target is among its own recommendations");
+    if (!target) continue;
+    const place = (r: { L_Address: string | null; L_City: string | null }) => `${r.L_Address ?? ""}|${r.L_City ?? ""}`.toLowerCase();
+    for (const row of rows.filter((r) => r.L_ListingID !== targetId)) {
+      if (target.L_Type_ && row.L_Type_ !== target.L_Type_) problems.push(`a ${row.L_Type_} recommended for a ${target.L_Type_}`);
+      if (place(row) === place(target)) problems.push("a relisting of the target recommended");
+      else if (similarRemarks(row.L_Remarks ?? "", target.L_Remarks ?? "")) problems.push("a copy of the target's description recommended");
+    }
+  }
+  return problems;
+}
+
+/** The cards of the latest tool call that showed some, for {{cardN.…}} placeholders. */
+function lastCards(calls: Call[]): SeenCard[] {
+  for (const call of [...calls].reverse()) {
+    const text = (call.details as { text?: unknown } | null)?.text;
+    const cards = typeof text === "string" ? cardsInText(text) : [];
+    if (cards.length) return cards;
+  }
+  return [];
+}
+
 const results = [];
 let turnPasses = 0;
 let turnCount = 0;
@@ -196,7 +251,8 @@ for (const conversation of conversations) {
   const logPath = join(outDir, `${conversation.id}.jsonl`);
   const turns = [];
   const messages: string[] = [];
-  for (const [index, turn] of conversation.turns.entries()) {
+  for (const [index, scripted] of conversation.turns.entries()) {
+    const turn = { ...scripted, message: fillPlaceholders(scripted.message, lastCards(readCalls(logPath))) };
     messages.push(turn.message);
     const before = readCalls(logPath).length;
     const started = Date.now();
@@ -210,8 +266,11 @@ for (const conversation of conversations) {
     const reply = replyText(run.stdout ?? "");
     const soFar = readCalls(logPath);
     const sources = [...soFar.map((c) => c.details), ...messages];
-    const marketSoFar = soFar.some((c) => c.tool === "market_report");
-    const problems = timedOut ? ["timed out"] : judge(calls, turn.expect, reply, sources, marketSoFar, await checkSemantic(calls, reply));
+    // Market numbers and price checks must come from the tools, never the model's own math.
+    const priceChecks = reply.split("\n").filter((line) => /price check|per sq ft|not an appraisal/i.test(line)).join("\n");
+    const mustBeGrounded = soFar.some((c) => c.tool === "market_report") ? reply : soFar.some((c) => c.tool === "mls_recommend") ? priceChecks : "";
+    const checked = [...(await checkSemantic(calls, reply)), ...(await checkRecommend(calls))];
+    const problems = timedOut ? ["timed out"] : judge(calls, turn.expect, reply, sources, mustBeGrounded, checked);
     turnCount++;
     if (timedOut) timeouts++;
     if (problems.length === 0) turnPasses++;

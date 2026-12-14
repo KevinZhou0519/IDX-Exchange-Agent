@@ -42,6 +42,10 @@ function fakeDb(): Db {
       const lower = (v: unknown) => String(v).toLowerCase();
       if (q.sql.includes("WHERE L_ListingID = ?")) return TABLE.filter((r) => r.L_ListingID === q.params[0]) as T[];
       if (q.sql.includes("WHERE L_DisplayId = ?")) return TABLE.filter((r) => r.L_DisplayId === q.params[0]) as T[];
+      if (q.sql.includes("ORDER BY L_SystemPrice ASC, id ASC LIMIT ? OFFSET ?")) {
+        const offset = Number(q.params.at(-1));
+        return [...new Map(TABLE.map((r) => [r.L_ListingID, r])).values()].slice(offset, offset + Number(q.params.at(-2))) as T[];
+      }
       if (q.sql.includes("L_Address LIKE ?")) {
         const street = lower(q.params[0]).replace(/^%|%$/g, "").replace(/\\([%_\\])/g, "$1");
         const city = q.sql.includes("L_City = ?") ? lower(q.params[1]) : null;
@@ -66,8 +70,9 @@ describe("findTarget by card number", () => {
     expect(found).toMatchObject({ outcome: "ok", target: { L_ListingID: "A2" } });
   });
 
-  it("asks instead of guessing when that number isn't among the last cards", async () => {
+  it("asks instead of guessing when, on page 2, the number is below the cards shown (result 2, or the second card?)", async () => {
     const deps = setup();
+    deps.store.save("chat", { sources: {} });
     deps.store.saveShown("chat", shown(6, ["A1", "A2", "A3", "A4", "A5"]));
     const found = await findTarget(deps, "chat", "2");
     expect(found.outcome).toBe("needs_listing");
@@ -80,11 +85,28 @@ describe("findTarget by card number", () => {
     expect(found.outcome === "needs_listing" && found.reason).toMatch(/Do not call show_listings or mls_recommend again until the user answers/);
   });
 
-  it("never lets the model look up a number it wasn't shown", async () => {
+  it("reads a number past the last cards as that result of the saved search, in the order cards are shown", async () => {
     const deps = setup();
-    deps.store.saveShown("chat", shown(6, ["A1", "A2"]));
-    const found = await findTarget(deps, "chat", "2");
-    expect(found.outcome === "needs_listing" && found.reason).toMatch(/Do not call show_listings or mls_recommend again until the user answers/);
+    deps.store.save("chat", { sources: {} });
+    deps.store.saveShown("chat", shown(1, ["A1", "A2", "A3", "A4", "A5"]));
+    // "Showing 1–5 of 7", then "more like the seventh one".
+    expect(await findTarget(deps, "chat", "7")).toMatchObject({ outcome: "ok", target: { L_ListingID: "A7" } });
+  });
+
+  it("asks when the number is past the search's last result", async () => {
+    const deps = setup();
+    deps.store.save("chat", { sources: {} });
+    deps.store.saveShown("chat", shown(1, ["A1", "A2", "A3", "A4", "A5"]));
+    const found = await findTarget(deps, "chat", "12");
+    expect(found.outcome).toBe("needs_listing");
+    expect(found.outcome === "needs_listing" && found.reason).toMatch(/past the last result.*Ask which listing they mean.*Do not call show_listings/);
+  });
+
+  it("asks when the number isn't among the last cards and there is no saved search", async () => {
+    const deps = setup();
+    deps.store.saveShown("chat", shown(1, ["A1", "A2"]));
+    const found = await findTarget(deps, "chat", "4");
+    expect(found.outcome === "needs_listing" && found.reason).toMatch(/isn't among the last cards shown \(1–2\).*Do not call show_listings/);
   });
 
   it("says a listing shown earlier is no longer for sale when it has left the table", async () => {

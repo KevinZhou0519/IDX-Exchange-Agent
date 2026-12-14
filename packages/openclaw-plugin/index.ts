@@ -87,7 +87,10 @@ const RECOMMEND_DESCRIPTION = [
 ].join(" ");
 
 const RecommendSchema = Type.Object(
-  { listing: Type.String({ description: "The card number shown (\"2\"), an MLS number, or an address" }) },
+  {
+    listing: Type.String({ description: "The card number shown (\"2\"), an MLS number, or an address" }),
+    text: Type.String({ description: "The user's whole message, verbatim" }),
+  },
   { additionalProperties: false },
 );
 
@@ -263,7 +266,7 @@ export function createTools(deps: SemanticDeps, sessionKey: string | undefined, 
       label: "Similar homes",
       description: RECOMMEND_DESCRIPTION,
       parameters: RecommendSchema,
-      async execute(_toolCallId: string, params: { listing: string }) {
+      async execute(_toolCallId: string, params: { listing: string; text: string }) {
         return guarded(sessionKey, async (key) => {
           // Code Mode does not enforce the schema; recommend() checks the input itself.
           const result = await recommend(deps, key, params, messages?.latest(key));
