@@ -5,16 +5,21 @@ import { formatCard, type ListingRow } from "./cards.ts";
 import { stripContacts } from "./embedding-text.ts";
 import { dateName, windowOf } from "./market.ts";
 import { matchCity } from "./match.ts";
-import { MIN_PRICE_CHECK_SALES, priceCheck, sizeBand, type PriceCheck } from "./price-check.ts";
+import { priceCheck, sizeBand, type PriceCheck } from "./price-check.ts";
 import { vectorOf, type VectorIndex } from "./rank.ts";
 import { scoreCandidate, similarBecause, withinPriceCap, type Facts, type Points } from "./recommend-score.ts";
 import { similarRemarks } from "./relevance.ts";
 import type { SearchDeps } from "./search.ts";
 import { declineFirst } from "./semantic.ts";
 import type { SensitiveTopic } from "./wishes-text.ts";
-import { PAGE_SIZE, listingsByIds, listingsPage, recommendCandidates, similarSales, similarSalesInZip, targetByAddress, targetById, targetByMls } from "./sql.ts";
+import { PAGE_SIZE, listingsByIds, listingsPage, recommendCandidates, similarSales, similarSalesNear, targetByAddress, targetById, targetByMls } from "./sql.ts";
 
-export type TargetRow = ListingRow & { L_ListingID: string; L_Type_: string | null };
+export type TargetRow = ListingRow & {
+  L_ListingID: string;
+  L_Type_: string | null;
+  LMD_MP_Latitude?: number | string | null;
+  LMD_MP_Longitude?: number | string | null;
+};
 
 export type TargetCandidate = { address: string; city: string; mls: string };
 
@@ -168,6 +173,29 @@ type CandidateRow = Pick<ListingRow, "L_Address" | "L_City" | "L_Zip" | "L_Syste
 /** Cities with at least this many listings span very different areas, so the same place means the same ZIP. */
 export const BIG_CITY_LISTINGS = 1000;
 
+/** Price check circles around the listing, widest last, and the sales one must hold to be used. */
+const NEARBY_MILES = [1, 2, 3];
+const NEARBY_MIN_SALES = 10;
+const EARTH_RADIUS_MILES = 3958.8;
+
+type NearbySale = { ClosePrice: number; LivingArea: number; Latitude: number | string; Longitude: number | string };
+type Point = { lat: number; lon: number };
+
+/** Straight-line distance in miles (haversine). */
+export function milesBetween(a: Point, b: Point): number {
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
+  return 2 * EARTH_RADIUS_MILES * Math.asin(Math.sqrt(h));
+}
+
+/** The listing's map point, or null when it has none or it lies outside California (a typo). */
+function coordinatesOf(target: TargetRow): Point | null {
+  const lat = numberOf(target.LMD_MP_Latitude ?? null);
+  const lon = numberOf(target.LMD_MP_Longitude ?? null);
+  if (lat === null || lon === null) return null;
+  return lat >= 32 && lat <= 42.1 && lon >= -124.5 && lon <= -114 ? { lat, lon } : null;
+}
+
 const numberOf = (v: number | string | null | undefined): number | null => {
   const n = v === null || v === undefined || v === "" ? NaN : Number(v);
   return Number.isFinite(n) ? n : null;
@@ -198,8 +226,9 @@ function dateRange(first: string, last: string): string {
 
 const NOT_APPRAISAL = "This is market data, not an appraisal.";
 
-const place = (area: { zip?: string; city: string } | undefined, city: string) =>
-  area?.zip ? `ZIP ${area.zip} (${area.city})` : (area?.city ?? city);
+/** "within 2 miles", or "in Sampleton" for the whole city. */
+const placePhrase = (area: { miles?: number; city: string } | undefined, city: string) =>
+  area?.miles ? `within ${area.miles} ${area.miles === 1 ? "mile" : "miles"}` : `in ${area?.city ?? city}`;
 
 /** The price check in words, so the model quotes it instead of doing math. */
 export function priceCheckSentence(check: PriceCheck, address: string, city: string): string {
@@ -211,11 +240,11 @@ export function priceCheckSentence(check: PriceCheck, address: string, city: str
           : `about ${Math.abs(check.diffPct)}% ${check.direction} the typical ${dollars(check.medianPerSqft)} per sq ft`;
       return (
         `Price check: ${address} is asking ${dollars(check.askingPerSqft)} per sq ft, ${compared} of ${check.sales} similar homes ` +
-        `sold in ${place(check.area, city)} (${dateRange(check.from, check.to)}). ${NOT_APPRAISAL}`
+        `sold ${placePhrase(check.area, city)} (${dateRange(check.from, check.to)}). ${NOT_APPRAISAL}`
       );
     }
     case "too_few":
-      return `Price check: only ${check.sales} similar ${check.sales === 1 ? "home has" : "homes have"} sold in ${place(check.area, city)} in the data, too few to compare its price with.`;
+      return `Price check: only ${check.sales} similar ${check.sales === 1 ? "home has" : "homes have"} sold ${placePhrase(check.area, city)} in the data, too few to compare its price with.`;
     case "missing":
       return `Price check: not available, because the listing has no ${check.field === "type" ? "home type" : check.field} listed.`;
   }
@@ -231,12 +260,17 @@ async function checkPrice(deps: RecommendDeps, target: TargetRow, names: string[
   const [min, max] = sizeBand(sqft);
   const city = target.L_City?.trim() ?? names[0];
   const window = await windowOf(deps.db);
-  // The target's ZIP first: a big city's median mixes very different areas. The whole city with fewer than 5 there.
-  const zip = (target.L_Zip ?? "").trim().slice(0, 5);
-  if (/^\d{5}$/.test(zip)) {
-    const inZip = await deps.db.query<{ ClosePrice: number; LivingArea: number }>(similarSalesInZip(zip, target.L_Type_, min, max));
-    const check = priceCheck({ price, sqft }, inZip, window);
-    if (check.outcome === "ok" && check.sales >= MIN_PRICE_CHECK_SALES) return { ...check, area: { zip, city } };
+  // Nearby first: a big city's median mixes very different areas, and one ZIP can hold too few sales.
+  const here = coordinatesOf(target);
+  if (here) {
+    const box = await deps.db.query<NearbySale>(similarSalesNear(here.lat, here.lon, NEARBY_MILES.at(-1)!, target.L_Type_, min, max));
+    const away = box.map((sale) => ({ sale, miles: milesBetween(here, { lat: Number(sale.Latitude), lon: Number(sale.Longitude) }) }));
+    for (const miles of NEARBY_MILES) {
+      const near = away.filter((a) => a.miles <= miles).map((a) => a.sale);
+      if (near.length < NEARBY_MIN_SALES) continue;
+      const check = priceCheck({ price, sqft }, near, window);
+      if (check.outcome === "ok") return { ...check, area: { miles, city } };
+    }
   }
   const inCity = await deps.db.query<{ ClosePrice: number; LivingArea: number }>(similarSales(names, target.L_Type_, min, max));
   const check = priceCheck({ price, sqft }, inCity, window);

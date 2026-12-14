@@ -6,9 +6,10 @@ description: Use when the user wants homes like one listing ("more like the seco
 # Homes like this one
 
 `mls_recommend` finds the listing the user means, scores every other home of
-the same type for sale (price, beds, city, size and how alike the descriptions
+the same type for sale (price, beds, place, size and how alike the descriptions
 read), and returns the 5 most similar, each with why. It adds a price check of
-that listing against similar homes sold in the same city.
+that listing against similar homes sold nearby (within 1 to 3 miles), or in
+its city when too few sold nearby.
 
 ## 1. Fill in `listing` and `text`
 

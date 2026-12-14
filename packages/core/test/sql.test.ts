@@ -6,7 +6,7 @@ import {
   listingWhere,
   priceAt,
   recommendCandidates,
-  similarSalesInZip,
+  similarSalesNear,
   soldComps,
   targetByAddress,
   type ResolvedFilters,
@@ -145,13 +145,19 @@ describe("recommendCandidates", () => {
   });
 });
 
-describe("similarSalesInZip", () => {
-  it("selects only price, size and date of sales of that type in that ZIP (ZIP+4 too) and size band, up to today", () => {
-    expect(similarSalesInZip("90000", "Condominium", 1200, 1800)).toEqual({
-      sql:
-        "SELECT ClosePrice, LivingArea, CloseDate FROM california_sold WHERE LEFT(PostalCode, 5) = ? AND PropertySubType = ? " +
-        "AND LivingArea BETWEEN ? AND ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
-      params: ["90000", "Condominium", 1200, 1800],
-    });
+describe("similarSalesNear", () => {
+  it("reads only price, size and location of sales of that type and size band in a box around the point, up to today", () => {
+    const q = similarSalesNear(34, -118, 3, "Condominium", 1200, 1800);
+    expect(q.sql).toBe(
+      "SELECT ClosePrice, LivingArea, Latitude, Longitude FROM california_sold WHERE Latitude BETWEEN ? AND ? AND Longitude BETWEEN ? AND ? " +
+        "AND PropertySubType = ? AND LivingArea BETWEEN ? AND ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
+    );
+    const [south, north, west, east, ...rest] = q.params as number[];
+    expect(north - 34).toBeCloseTo(3 / 69.05, 4);
+    expect(34 - south).toBeCloseTo(3 / 69.05, 4);
+    // A degree of longitude is shorter away from the equator, so the box is wider in degrees.
+    expect(east - -118).toBeCloseTo(3 / (69.05 * Math.cos((34 * Math.PI) / 180)), 4);
+    expect(-118 - west).toBeCloseTo(east - -118, 8);
+    expect(rest).toEqual(["Condominium", 1200, 1800]);
   });
 });

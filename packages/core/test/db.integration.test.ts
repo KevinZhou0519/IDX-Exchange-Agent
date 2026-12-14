@@ -34,7 +34,7 @@ import {
   type SoldRow,
   recommendCandidates,
   similarSales,
-  similarSalesInZip,
+  similarSalesNear,
   sizeBand,
   targetByAddress,
   targetById,
@@ -322,17 +322,25 @@ describe.skipIf(!available)("recommendation candidates on the real data", () => 
   });
 });
 
-describe.skipIf(!available)("price check sales by ZIP on the real data", () => {
-  it("returns sales of that type and size band in that ZIP only, matching a separate count", async () => {
-    const [sample] = await db.query<{ zip: string; PropertySubType: string; LivingArea: number }>({
-      sql: "SELECT LEFT(PostalCode, 5) AS zip, PropertySubType, LivingArea FROM california_sold WHERE PostalCode IS NOT NULL AND PropertySubType IS NOT NULL AND LivingArea > 0 ORDER BY CloseDate DESC LIMIT 1 OFFSET 700",
+describe.skipIf(!available)("price check sales near a listing on the real data", () => {
+  it("returns sales of that type and size band inside the box only, matching a separate count", async () => {
+    const [sample] = await db.query<{ Latitude: number; Longitude: number; PropertySubType: string; LivingArea: number }>({
+      sql: "SELECT Latitude, Longitude, PropertySubType, LivingArea FROM california_sold WHERE Latitude BETWEEN 32 AND 42 AND Longitude BETWEEN -124.5 AND -114 AND PropertySubType IS NOT NULL AND LivingArea > 0 ORDER BY CloseDate DESC LIMIT 1 OFFSET 700",
       params: [],
     });
     const [min, max] = sizeBand(Number(sample.LivingArea));
-    const rows = await db.query<{ LivingArea: number }>(similarSalesInZip(sample.zip, sample.PropertySubType, min, max));
+    const q = similarSalesNear(Number(sample.Latitude), Number(sample.Longitude), 3, sample.PropertySubType, min, max);
+    const rows = await db.query<{ Latitude: number; Longitude: number }>(q);
+    const [south, north, west, east] = q.params as number[];
+    for (const r of rows) {
+      expect(Number(r.Latitude)).toBeGreaterThanOrEqual(south);
+      expect(Number(r.Latitude)).toBeLessThanOrEqual(north);
+      expect(Number(r.Longitude)).toBeGreaterThanOrEqual(west);
+      expect(Number(r.Longitude)).toBeLessThanOrEqual(east);
+    }
     const [{ n }] = await db.query<{ n: number }>({
-      sql: "SELECT COUNT(*) AS n FROM california_sold WHERE PostalCode LIKE ? AND PropertySubType = ? AND LivingArea >= ? AND LivingArea <= ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
-      params: [`${sample.zip}%`, sample.PropertySubType, min, max],
+      sql: "SELECT COUNT(*) AS n FROM california_sold WHERE Latitude >= ? AND Latitude <= ? AND Longitude >= ? AND Longitude <= ? AND PropertySubType = ? AND LivingArea >= ? AND LivingArea <= ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
+      params: [south, north, west, east, sample.PropertySubType, min, max],
     });
     expect(rows.length).toBe(Number(n));
     expect(rows.length).toBeGreaterThan(0);

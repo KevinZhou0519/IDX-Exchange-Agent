@@ -20,13 +20,13 @@ export type PriceCheck =
       /** The sold data's date range (YYYY-MM-DD). */
       from: string;
       to: string;
-      /** Where the sales were taken from: the ZIP, or the whole city. */
       area?: PriceCheckArea;
     }
   | { outcome: "too_few"; sales: number; area?: PriceCheckArea }
   | { outcome: "missing"; field: "size" | "price" | "type" | "city" };
 
-export type PriceCheckArea = { zip?: string; city: string };
+/** Where the sales came from: within `miles` of the listing, or (no `miles`) the whole city. */
+export type PriceCheckArea = { miles?: number; city: string };
 
 type SaleSize = { ClosePrice: number | string | null; LivingArea: number | string | null };
 

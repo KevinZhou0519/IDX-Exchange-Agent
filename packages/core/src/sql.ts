@@ -121,7 +121,7 @@ export function listingsByIds(ids: string[]): Sql {
 }
 
 /** A listing the user named ("more like this one"): card columns plus its type. */
-const TARGET_COLUMNS = `${LISTING_COLUMNS}, L_Type_`;
+const TARGET_COLUMNS = `${LISTING_COLUMNS}, L_Type_, LMD_MP_Latitude, LMD_MP_Longitude`;
 
 export function targetById(id: string): Sql {
   return { sql: `SELECT ${TARGET_COLUMNS} FROM rets_property WHERE L_ListingID = ?`, params: [id] };
@@ -140,13 +140,21 @@ export function recommendCandidates(type: string | null, excludeId: string): Sql
     : { sql: `SELECT ${columns} FROM rets_property WHERE L_Type_ = ? AND L_ListingID <> ?`, params: [type, excludeId] };
 }
 
-/** As similarSales, in one ZIP (the first 5 digits, so ZIP+4 matches too) instead of a city. */
-export function similarSalesInZip(zip: string, type: string, minSqft: number, maxSqft: number): Sql {
+/** Miles in one degree of latitude. */
+export const MILES_PER_DEGREE = 69.05;
+
+/**
+ * Sold homes like a listing within a box around its location (`miles` each way),
+ * for the price check by distance. Only price, size and location are read.
+ */
+export function similarSalesNear(lat: number, lon: number, miles: number, type: string, minSqft: number, maxSqft: number): Sql {
+  const dLat = miles / MILES_PER_DEGREE;
+  const dLon = miles / (MILES_PER_DEGREE * Math.cos((lat * Math.PI) / 180));
   return {
     sql:
-      "SELECT ClosePrice, LivingArea, CloseDate FROM california_sold WHERE LEFT(PostalCode, 5) = ? " +
+      "SELECT ClosePrice, LivingArea, Latitude, Longitude FROM california_sold WHERE Latitude BETWEEN ? AND ? AND Longitude BETWEEN ? AND ? " +
       "AND PropertySubType = ? AND LivingArea BETWEEN ? AND ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
-    params: [zip, type, minSqft, maxSqft],
+    params: [lat - dLat, lat + dLat, lon - dLon, lon + dLon, type, minSqft, maxSqft],
   };
 }
 

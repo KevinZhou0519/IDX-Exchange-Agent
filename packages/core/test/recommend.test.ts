@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   cardNumberInMessage,
+  milesBetween,
   createMemoryStore,
   priceCheckSentence,
   recommend,
@@ -51,7 +52,8 @@ function index(listings: Listing[]): VectorIndex {
 const window = { first: "2026-03-18", last: "2026-09-17" };
 const SALES = [500, 490, 510, 500, 505].map((perSqft) => ({ ClosePrice: perSqft * 1500, LivingArea: 1500, CloseDate: "2026-06-01" }));
 
-function setup(listings: Listing[], { vectors = true, zipSales = [] as typeof SALES } = {}) {
+type NearbySale = { ClosePrice: number; LivingArea: number; Latitude: number; Longitude: number };
+function setup(listings: Listing[], { vectors = true, nearbySales = [] as NearbySale[] } = {}) {
   const queries: Sql[] = [];
   const db: Db = {
     async query<T>(q: Sql) {
@@ -65,7 +67,7 @@ function setup(listings: Listing[], { vectors = true, zipSales = [] as typeof SA
       }
       if (q.sql.includes("WHERE L_ListingID IN")) return listings.filter((l) => q.params.includes(l.L_ListingID)) as T[];
       if (q.sql.includes("FROM california_sold") && q.sql.includes("MIN(CloseDate)")) return [window] as T[];
-      if (q.sql.includes("LEFT(PostalCode, 5) = ?")) return zipSales as T[];
+      if (q.sql.includes("Latitude BETWEEN")) return nearbySales as T[];
       if (q.sql.includes("FROM california_sold")) return SALES as T[];
       throw new Error(`unexpected query: ${q.sql}`);
     },
@@ -318,28 +320,49 @@ describe("recommend in a big city", () => {
   });
 });
 
-describe("price check by ZIP first", () => {
-  const atPerSqft = (perSqft: number, n: number) => Array.from({ length: n }, () => ({ ClosePrice: perSqft * 1500, LivingArea: 1500, CloseDate: "2026-06-01" }));
-  const target = { ...TARGET, L_SystemPrice: 795_000 }; // $530 per sq ft
+describe("price check by distance", () => {
+  // A made-up point; one degree of latitude is about 69 miles.
+  const here = { LMD_MP_Latitude: 34.0, LMD_MP_Longitude: -118.0 };
+  const soldAt = (miles: number, perSqft: number, n: number): NearbySale[] =>
+    Array.from({ length: n }, () => ({ ClosePrice: perSqft * 1500, LivingArea: 1500, Latitude: 34.0 + miles / 69.05, Longitude: -118.0 }));
+  const target = { ...TARGET, ...here, L_SystemPrice: 795_000 }; // $530 per sq ft
 
-  it("compares with the target's ZIP when it has 5 or more similar sales, and says so", async () => {
-    const { deps } = setup([target, home("V1")], { zipSales: atPerSqft(520, 6) });
+  it("uses similar homes sold within 1 mile when there are 10, and says so", async () => {
+    const { deps } = setup([target, home("V1")], { nearbySales: [...soldAt(0.5, 520, 10), ...soldAt(2.5, 300, 10)] });
     const result = await recommend(deps, "chat", { listing: "1" });
-    expect(result.priceCheck).toMatchObject({ outcome: "ok", sales: 6, medianPerSqft: 520, area: { zip: "90000", city: "Sampleton" } });
-    expect(result.priceCheckText).toMatch(/of 6 similar homes sold in ZIP 90000 \(Sampleton\) \(/);
+    expect(result.priceCheck).toMatchObject({ outcome: "ok", sales: 10, medianPerSqft: 520, area: { miles: 1, city: "Sampleton" } });
+    expect(result.priceCheckText).toMatch(/of 10 similar homes sold within 1 mile \(/);
   });
 
-  it("falls back to the city when the ZIP has fewer than 5", async () => {
-    const { deps } = setup([target, home("V2")], { zipSales: atPerSqft(520, 4) });
+  it("widens to 2 miles when 1 mile has fewer than 10", async () => {
+    const { deps } = setup([target, home("V2")], { nearbySales: [...soldAt(0.5, 520, 6), ...soldAt(1.5, 540, 6)] });
+    const result = await recommend(deps, "chat", { listing: "1" });
+    expect(result.priceCheck).toMatchObject({ outcome: "ok", sales: 12, area: { miles: 2 } });
+    expect(result.priceCheckText).toMatch(/sold within 2 miles \(/);
+  });
+
+  it("uses the whole city when 3 miles still has fewer than 10", async () => {
+    const { deps } = setup([target, home("V3")], { nearbySales: soldAt(0.5, 520, 4) });
     const result = await recommend(deps, "chat", { listing: "1" });
     expect(result.priceCheck).toMatchObject({ outcome: "ok", sales: 5, medianPerSqft: 500, area: { city: "Sampleton" } });
     expect(result.priceCheckText).toMatch(/of 5 similar homes sold in Sampleton \(/);
   });
 
-  it("uses the city when the target has no ZIP", async () => {
-    const { deps, queries } = setup([{ ...target, L_Zip: null }, home("V3")], { zipSales: atPerSqft(520, 6) });
+  it.each([
+    ["no coordinates", { LMD_MP_Latitude: null, LMD_MP_Longitude: null }],
+    ["coordinates outside California", { LMD_MP_Latitude: 81, LMD_MP_Longitude: 119.4 }],
+  ])("uses the whole city for a listing with %s, without reading nearby sales", async (_, coordinates) => {
+    const { deps, queries } = setup([{ ...target, ...coordinates }, home("V4")], { nearbySales: soldAt(0.5, 520, 12) });
     const result = await recommend(deps, "chat", { listing: "1" });
-    expect(queries.some((q) => q.sql.includes("PostalCode"))).toBe(false);
+    expect(queries.some((q) => q.sql.includes("Latitude BETWEEN"))).toBe(false);
     expect(result.priceCheck).toMatchObject({ outcome: "ok", sales: 5 });
+  });
+});
+
+describe("milesBetween", () => {
+  it("measures a known distance", () => {
+    expect(milesBetween({ lat: 34.0, lon: -118.0 }, { lat: 34.0 + 1 / 69.05, lon: -118.0 })).toBeCloseTo(1, 2);
+    // Downtown Los Angeles to downtown San Diego, about 111 miles as the crow flies.
+    expect(milesBetween({ lat: 34.0522, lon: -118.2437 }, { lat: 32.7157, lon: -117.1611 })).toBeCloseTo(111, -1);
   });
 });
