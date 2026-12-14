@@ -101,7 +101,9 @@ describe("per-result instruction", () => {
 
   it("tells the model to send the cards when the next step is show", async () => {
     const result = await createTools(fakeDeps(3), "chat-a").update_search.execute("t1", irvineMessage);
-    expect(details(result).instruction).toBe("Send `text` to the user exactly as it is, then offer \"more\" or recent sales.");
+    expect(details(result).instruction).toBe(
+      "Send `text` to the user exactly as it is, then offer \"more\" or recent sales. When the user says \"more\", call `show_listings` with page 2.",
+    );
   });
 
   it("has no instruction when the outcome needs a retry or a question about the input", async () => {
@@ -144,6 +146,7 @@ describe("paging instructions", () => {
     await createTools(deps, "chat-b").update_search.execute("t1", irvineMessage);
     const middle = await createTools(deps, "chat-b").show_listings.execute("t3", { page: 1 });
     expect(details(middle).instruction).toMatch(/one page.*only when the user asks for more again/i);
+    expect(details(middle).instruction).toContain("call `show_listings` with page 2");
   });
 });
 

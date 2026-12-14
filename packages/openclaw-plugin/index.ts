@@ -112,7 +112,8 @@ const FACET_WORDS = { city: "the city", price: "price (their budget)", type: "th
 export function nextInstruction(next: NextAction | undefined): string | undefined {
   switch (next?.action) {
     case "show":
-      return 'Send `text` to the user exactly as it is, then offer "more" or recent sales.';
+      // Names the paging tool: in Code Mode the model finds tools by keyword, and "search" or "mls" can miss show_listings.
+      return 'Send `text` to the user exactly as it is, then offer "more" or recent sales. When the user says "more", call `show_listings` with page 2.';
     case "ask":
       return `Ask the user one question about ${FACET_WORDS[next.facet]} using \`options\` and \`total\` (every number you need is there). Do not call show_listings until they answer or ask for listings.`;
     case "relax":
@@ -214,7 +215,7 @@ export function createTools(deps: SemanticDeps, sessionKey: string | undefined, 
         const instruction = lastPage
           ? `All ${total} results have now been shown. If the user asks for more, tell them that was all and offer to change the search; do not call show_sold_comps unless they ask about sold homes.`
           : total > 0
-            ? "Send `text` exactly as it is: one page per request. Call show_listings for the next page only when the user asks for more again."
+            ? `Send \`text\` exactly as it is: one page per request. Only when the user asks for more again, call \`show_listings\` with page ${params.page + 1}.`
             : undefined;
         const details = { total, page: params.page, text, instruction };
         logForEval("show_listings", key, params, details);
