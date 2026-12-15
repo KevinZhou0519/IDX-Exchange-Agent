@@ -70,6 +70,7 @@ const tokens = plan.toEmbed.reduce((sum, item) => sum + estimateTokens(item.text
 
 console.log(`pieces read: ${chunks.length}; never embedded (handbook): ${plan.notEmbedded}`);
 console.log(`  already embedded: ${plan.unchanged}, to embed: ${plan.toEmbed.length}, to drop: ${plan.toRemove.length}`);
+if (!store) console.log("  (without --provider the store is not read, so every piece counts as to embed)");
 console.log(`  estimated tokens to send: ${tokens.toLocaleString("en-US")}, estimated cost with Gemini: $${((tokens / 1e6) * GEMINI_PRICE).toFixed(3)}`);
 if (values["dry-run"]) console.log("dry run: nothing sent, nothing written");
 else if (embedder && store) {

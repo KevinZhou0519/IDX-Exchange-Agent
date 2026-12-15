@@ -85,3 +85,30 @@ describe("searchKnowledge", () => {
     expect(searchKnowledge(kb, "zzz", null)).toEqual([]);
   });
 });
+
+describe("searchKnowledge options", () => {
+  const market = { ...chunk("market:old town", "market", "Market summary: Old Town\nSales from 2030-01-01: 10 homes sold. Median days on market 9."), names: ["old town"] };
+  const kb = buildKnowledgeBase([...CHUNKS, market], null);
+
+  it("returns a market summary only when the question names its city", () => {
+    expect(ids(searchKnowledge(kb, "What did the market look like?", null, 8))).not.toContain("market:old town");
+    expect(ids(searchKnowledge(kb, "What did the market look like?", null, 8, { marketNeedsCity: true }))).not.toContain("market:old town");
+    expect(ids(searchKnowledge(kb, "What did the Old Town market look like?", null, 8, { marketNeedsCity: true }))[0]).toBe("market:old town");
+    expect(ids(searchKnowledge(kb, "What did the market look like?", null, 8, { marketNeedsCity: false }))).toContain("market:old town");
+  });
+
+  it("can leave out keywords, vectors or synonyms", () => {
+    const small = buildKnowledgeBase([chunk("primer:8", "primer", "DOM is the count.")], null);
+    expect(ids(searchKnowledge(small, "average days on market", null))).toEqual(["primer:8"]);
+    expect(ids(searchKnowledge(small, "average days on market", null, 4, { synonyms: false }))).toEqual([]);
+    expect(ids(searchKnowledge(small, "DOM", null, 4, { keywords: false }))).toEqual([]);
+  });
+
+  it("ignores the query vector when vectors are off", () => {
+    const index: VectorIndex = { ids: ["primer:8"], matrix: Float32Array.from([1, 0]), dimensions: 2, model: "m" };
+    const withVectors = buildKnowledgeBase(CHUNKS, index);
+    const vector = Float32Array.from([1, 0]);
+    expect(ids(searchKnowledge(withVectors, "zzz", vector))).toEqual(["primer:8"]);
+    expect(ids(searchKnowledge(withVectors, "zzz", vector, 4, { vectors: false }))).toEqual([]);
+  });
+});

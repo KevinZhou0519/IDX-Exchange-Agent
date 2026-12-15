@@ -28,6 +28,24 @@ const SYNONYMS: [RegExp, string][] = [
   [/\bdays on (the )?market\b/i, "DOM"],
 ];
 
+export type SearchOptions = {
+  /** Rank by keywords (BM25). */
+  keywords?: boolean;
+  /** Rank by meaning, when a query vector is given. */
+  vectors?: boolean;
+  /** Add the documents' words for the question's synonyms before keyword ranking. */
+  synonyms?: boolean;
+  /** Return a market summary only when the question names its city. */
+  marketNeedsCity?: boolean;
+};
+
+/**
+ * Chosen on the Week 8 retrieval check (fixtures/knowledge-questions.json):
+ * both rankings found the right piece in the top 4 for every question; asking
+ * for the city stops market summaries outranking general answers ("sold").
+ */
+export const DEFAULT_SEARCH: Required<SearchOptions> = { keywords: true, vectors: true, synonyms: true, marketNeedsCity: true };
+
 /** How many candidates each ranking contributes before they are joined. */
 const RANKING_DEPTH = 20;
 
@@ -104,7 +122,14 @@ function keywordRanking(kb: KnowledgeBase, question: string): string[] {
  * of keyword and vector search. `queryVector` is the question embedded with the
  * index's model, or null to search by keywords only.
  */
-export function searchKnowledge(kb: KnowledgeBase, question: string, queryVector: Float32Array | null, limit = 4): KnowledgeHit[] {
+export function searchKnowledge(
+  kb: KnowledgeBase,
+  question: string,
+  queryVector: Float32Array | null,
+  limit = 4,
+  options: SearchOptions = {},
+): KnowledgeHit[] {
+  const settings = { ...DEFAULT_SEARCH, ...options };
   const hit = (c: KnowledgeChunk, matchedBy: KnowledgeHit["matchedBy"]): KnowledgeHit => ({
     id: c.id,
     source: c.source,
@@ -112,13 +137,16 @@ export function searchKnowledge(kb: KnowledgeBase, question: string, queryVector
     text: c.text,
     matchedBy,
   });
-  const named = nameMatches(kb, question);
-  const rankings = [keywordRanking(kb, expandQuestion(question))];
-  if (kb.index && queryVector) rankings.push(rankByVector(kb.index, queryVector, null, RANKING_DEPTH).map((r) => r.id));
+  const lower = question.toLowerCase();
+  const allowed = (c: KnowledgeChunk) => !settings.marketNeedsCity || c.source !== "market" || c.names.some((city) => lower.includes(city));
+  const named = nameMatches(kb, question).filter(allowed);
+  const rankings: string[][] = [];
+  if (settings.keywords) rankings.push(keywordRanking(kb, settings.synonyms ? expandQuestion(question) : question));
+  if (settings.vectors && kb.index && queryVector) rankings.push(rankByVector(kb.index, queryVector, null, RANKING_DEPTH).map((r) => r.id));
   const namedIds = new Set(named.map((c) => c.id));
   const searched = fuseRankings(rankings)
     .filter((id) => !namedIds.has(id))
     .map((id) => kb.chunks.get(id))
-    .filter((c): c is KnowledgeChunk => c !== undefined);
+    .filter((c): c is KnowledgeChunk => c !== undefined && allowed(c));
   return [...named.map((c) => hit(c, "name")), ...searched.map((c) => hit(c, "search"))].slice(0, limit);
 }

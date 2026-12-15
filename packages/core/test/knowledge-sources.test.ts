@@ -291,7 +291,7 @@ describe("marketChunk", () => {
         "Homes for sale now: 321. About 205.7 sales a month.",
         "Snapshot made 2030-06-20; for current numbers use market_report.",
       ].join("\n"),
-      names: [],
+      names: ["sampletown"],
       embed: true,
     });
   });

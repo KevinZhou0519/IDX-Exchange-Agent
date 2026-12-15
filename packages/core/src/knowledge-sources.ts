@@ -219,7 +219,8 @@ const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
 /**
  * A dated market summary for one city, from the Week 5 market report: for
  * "What did the Irvine market look like?". Numbers it lacks are left out, and
- * it points to market_report for current numbers.
+ * it points to market_report for current numbers. Its name is the city, so the
+ * search can keep it for questions that name the city.
  */
 export function marketChunk(report: MarketReport, madeOn: string): KnowledgeChunk {
   const o = report.overall;
@@ -240,5 +241,7 @@ export function marketChunk(report: MarketReport, madeOn: string): KnowledgeChun
     ...say("About", s.monthsOfSupply, (n) => `${n} months of supply`),
   ].join(" ");
   const title = `Market summary: ${report.city}`;
-  return piece(`market:${report.city.toLowerCase()}`, "market", title, [sales, supply, `Snapshot made ${madeOn}; for current numbers use market_report.`], []);
+  return piece(`market:${report.city.toLowerCase()}`, "market", title, [sales, supply, `Snapshot made ${madeOn}; for current numbers use market_report.`], [
+    report.city.toLowerCase(),
+  ]);
 }
