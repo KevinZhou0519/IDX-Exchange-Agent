@@ -141,3 +141,64 @@ export function trestleChunks(text: string): KnowledgeChunk[] {
     }),
   ];
 }
+
+const SQL_TYPE = "(INT|BIGINT|VARCHAR|TEXT|MEDIUMTEXT|LONGTEXT|DATE|DATETIME|DOUBLE|DECIMAL\\(\\d+,\\d+\\))( PK)?";
+const HANDBOOK_ROW = new RegExp(`^([A-Za-z_][A-Za-z0-9_]*) ${SQL_TYPE}(?: (.*))?$`);
+/** The rest of a row whose column name was wrapped onto the lines above it. */
+const HANDBOOK_ROW_REST = new RegExp(`^${SQL_TYPE}(?: (.*))?$`);
+const HANDBOOK_TABLE = /^(rets_property|california_sold) — /;
+/** A line with no spaces: a piece of a wrapped column name, or a one-word end of a description. */
+const ONE_WORD = /^\S+$/;
+
+type HandbookRow = { table: string; name: string; type: string; description: string[] };
+
+/**
+ * The handbook's schema tables as pieces, one per column: "rets_property.L_Keyword2
+ * (INT): Bedrooms total". Names the PDF wrapped mid-word ("…DirectPho" / "ne") are
+ * joined when the next line starts with a type; a one-word line before a whole row
+ * ends the previous description instead. Never embedded: the handbook is confidential.
+ */
+export function handbookChunks(text: string): KnowledgeChunk[] {
+  const rows: HandbookRow[] = [];
+  let table: string | undefined;
+  let pending: string[] = [];
+  const continueDescription = (words: string[]) => {
+    if (words.length) rows.at(-1)?.description.push(...words);
+  };
+  for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    if (line === "Key Join Pattern") break; // the prose after the tables
+    const heading = HANDBOOK_TABLE.exec(line);
+    if (heading) {
+      continueDescription(pending.splice(0));
+      table = heading[1];
+      continue;
+    }
+    if (!table || line === "Column Type Description") continue;
+    const row = HANDBOOK_ROW.exec(line);
+    const rest = !row && pending.length ? HANDBOOK_ROW_REST.exec(line) : null;
+    if (row) {
+      continueDescription(pending.splice(0));
+      rows.push({ table, name: row[1], type: row[2] + (row[3] ?? ""), description: row[4] ? [row[4]] : [] });
+    } else if (rest) {
+      // The name starts at its last capitalised fragment; one-word lines before it end the previous description.
+      const first = pending.findLastIndex((word) => /^[A-Z]/.test(word));
+      continueDescription(pending.splice(0, Math.max(first, 0)));
+      rows.push({ table, name: pending.splice(0).join(""), type: rest[1] + (rest[2] ?? ""), description: rest[3] ? [rest[3]] : [] });
+    } else if (ONE_WORD.test(line)) pending.push(line);
+    else {
+      continueDescription(pending.splice(0));
+      continueDescription([line]);
+    }
+  }
+  continueDescription(pending);
+  return rows.map(({ table: t, name, type, description }) =>
+    piece(
+      `handbook:${t}.${name}`,
+      "handbook",
+      `Handbook: ${t}.${name}`,
+      [`${t}.${name} (${type}): ${description.join(" ")}`.trim()],
+      [name.toLowerCase(), `${t}.${name}`.toLowerCase()],
+      false,
+    ),
+  );
+}

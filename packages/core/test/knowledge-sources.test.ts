@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanPdfText, primerChunks, trestleChunks, type KnowledgeChunk } from "../src/index.ts";
+import { cleanPdfText, handbookChunks, primerChunks, trestleChunks, type KnowledgeChunk } from "../src/index.ts";
 
 // Made-up text shaped like the real sources; never the documents themselves.
 
@@ -161,5 +161,81 @@ describe("trestleChunks", () => {
 
   it("stops at the Expands list", () => {
     expect(byId()["trestle:GammaNumeric"].text).toBe("Trestle field GammaNumeric\nGammaNumeric (Int64 10): GammaNumeric");
+  });
+});
+
+describe("handbookChunks", () => {
+  const HANDBOOK = [
+    "Sample Schema Reference",
+    "Both tables live in one schema.",
+    "rets_property — Active Listings",
+    "Column Type Description",
+    "id INT PK Auto-increment key",
+    "S_Rooms INT Rooms total",
+    "S_Ref VARCHAR Reference id — joins to",
+    "california_sold.RefKey",
+    "S_Baths DECIMAL(4,1) Baths total",
+    "S_Kind VARCHAR Subtype: House, Condo, etc. —",
+    "indexed",
+    "SampleAgentDirectPho",
+    "ne",
+    "VARCHAR Agent direct phone",
+    "S_Notes MEDIUMTEXT Full notes, searchable by",
+    "keyword (ft_notes)",
+    "Column Type Description",
+    "SampleFee INT Monthly fee",
+    "california_sold — Sold Transactions",
+    "Column Type Description",
+    "RefKey BIGINT Unique id",
+    "SampleContractDat",
+    "e",
+    "VARCHAR Date signed (YYYY-MM-DD)",
+    "Key Join Pattern",
+    "To join, match RefKey to S_Ref.",
+  ].join("\n");
+  const byId = () => Object.fromEntries(handbookChunks(HANDBOOK).map((c) => [c.id, c]));
+
+  it("makes one piece per row, by table, never to be embedded", () => {
+    expect(Object.keys(byId())).toEqual([
+      "handbook:rets_property.id",
+      "handbook:rets_property.S_Rooms",
+      "handbook:rets_property.S_Ref",
+      "handbook:rets_property.S_Baths",
+      "handbook:rets_property.S_Kind",
+      "handbook:rets_property.SampleAgentDirectPhone",
+      "handbook:rets_property.S_Notes",
+      "handbook:rets_property.SampleFee",
+      "handbook:california_sold.RefKey",
+      "handbook:california_sold.SampleContractDate",
+    ]);
+    expect(byId()["handbook:rets_property.S_Rooms"]).toEqual({
+      id: "handbook:rets_property.S_Rooms",
+      source: "handbook",
+      title: "Handbook: rets_property.S_Rooms",
+      text: "Handbook: rets_property.S_Rooms\nrets_property.S_Rooms (INT): Rooms total",
+      names: ["s_rooms", "rets_property.s_rooms"],
+      embed: false,
+    });
+  });
+
+  it("reads PK and decimal types", () => {
+    expect(byId()["handbook:rets_property.id"].text).toContain("rets_property.id (INT PK): Auto-increment key");
+    expect(byId()["handbook:rets_property.S_Baths"].text).toContain("(DECIMAL(4,1)): Baths total");
+  });
+
+  it("joins a name wrapped over lines, but keeps a one-word line before a row as description", () => {
+    expect(byId()["handbook:rets_property.SampleAgentDirectPhone"].text).toContain("(VARCHAR): Agent direct phone");
+    expect(byId()["handbook:rets_property.S_Kind"].text).toContain("Subtype: House, Condo, etc. — indexed");
+    expect(byId()["handbook:rets_property.S_Ref"].text).toContain("Reference id — joins to california_sold.RefKey");
+    expect(byId()["handbook:california_sold.SampleContractDate"].text).toContain("Date signed (YYYY-MM-DD)");
+  });
+
+  it("continues a description over lines and across a repeated table header", () => {
+    expect(byId()["handbook:rets_property.S_Notes"].text).toContain("Full notes, searchable by keyword (ft_notes)");
+    expect(byId()["handbook:rets_property.SampleFee"].text).toContain("(INT): Monthly fee");
+  });
+
+  it("stops at the end of the tables", () => {
+    expect(byId()["handbook:california_sold.SampleContractDate"].text).not.toContain("join");
   });
 });
