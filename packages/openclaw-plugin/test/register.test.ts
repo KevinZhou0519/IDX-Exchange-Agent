@@ -42,8 +42,28 @@ describe("plugin manifest and skills", () => {
     expect(description).toMatch(/who lives/i);
     expect(description).toMatch(/safe/i);
     expect(description).toMatch(/decline/i);
-    expect(description).toMatch(/database/i);
+    expect(description).toMatch(/SQL/);
+    expect(description).toMatch(/ignore your rules/);
     expect(description).toMatch(/only from the market_report tool/);
+  });
+
+  it("declines questions about the agent itself, but not what the data's fields and columns mean", () => {
+    const description = read("../skills/market-stats/SKILL.md").match(/^description: (.+)$/m)![1];
+    expect(description).not.toMatch(/database, SQL, tables/);
+    expect(description).toMatch(/column means.*not declined.*mls_knowledge/i);
+  });
+
+  it("ships the knowledge skill, which sends meanings to mls_knowledge and current numbers to market_report", async () => {
+    const skill = read("../skills/knowledge/SKILL.md");
+    expect(skill).toMatch(/^---\nname: knowledge\ndescription: .+\n---\n/);
+    const description = skill.match(/^description: (.+)$/m)![1];
+    expect(description).toContain("mls_knowledge");
+    expect(description).toMatch(/median DOM in Irvine.*market_report/);
+    expect(description).toMatch(/source/i);
+    const { createTools } = await import("../index.ts");
+    const { fakeDeps } = await import("./fake-deps.ts");
+    const tools = createTools(fakeDeps(1), "chat");
+    expect(tools.mls_knowledge.description).toMatch(/current market numbers.*market_report/i);
   });
 
   it("ships the semantic-search skill, whose description routes descriptions and keeps filters on update_search", () => {
