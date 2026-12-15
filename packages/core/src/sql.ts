@@ -240,3 +240,13 @@ export function soldComps(f: ResolvedFilters): Sql {
     params: [...params, COMPS_LIMIT],
   };
 }
+
+/** One table's column names and types, in table order, for the knowledge schema pieces. */
+export function tableColumns(table: "rets_property" | "california_sold"): Sql {
+  return {
+    sql:
+      "SELECT COLUMN_NAME AS name, DATA_TYPE AS type FROM information_schema.COLUMNS " +
+      "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION",
+    params: [table],
+  };
+}

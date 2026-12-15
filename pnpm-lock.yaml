@@ -169,6 +169,9 @@ importers:
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
+      clawpdf:
+        specifier: 0.3.2
+        version: 0.3.2
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -627,6 +630,11 @@ packages:
   chai@6.3.0:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
     engines: {node: '>=18'}
+
+  clawpdf@0.3.2:
+    resolution: {integrity: sha512-1JudW0rZ5B7O2E9+cgnU5F4As7K6HZ3/s/3CHUXm5uG0+965uPOk11gvhmprpwXGJaRXhrmywZ1WWc5a+GZ7TQ==}
+    engines: {node: '>=22'}
+    hasBin: true
 
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
@@ -1152,6 +1160,8 @@ snapshots:
   aws-ssl-profiles@1.1.2: {}
 
   chai@6.3.0: {}
+
+  clawpdf@0.3.2: {}
 
   detect-libc@2.1.2: {}
 

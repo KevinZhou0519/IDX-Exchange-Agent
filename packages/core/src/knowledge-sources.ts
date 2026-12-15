@@ -202,3 +202,13 @@ export function handbookChunks(text: string): KnowledgeChunk[] {
     ),
   );
 }
+
+/**
+ * A table's every column, with its type, in table order, read from the database:
+ * the answer to "What columns are in california_sold?" in one piece, with the
+ * count from the database rather than from a document.
+ */
+export function schemaChunk(table: string, columns: { name: string; type: string }[]): KnowledgeChunk {
+  const list = columns.map((c) => `${c.name} (${c.type})`).join(", ");
+  return piece(`schema:${table}`, "schema", `Schema of ${table} (from the database)`, [`${table} has ${columns.length} columns: ${list}.`], [table.toLowerCase()]);
+}

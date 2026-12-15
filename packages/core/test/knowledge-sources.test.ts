@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanPdfText, handbookChunks, primerChunks, trestleChunks, type KnowledgeChunk } from "../src/index.ts";
+import { cleanPdfText, handbookChunks, primerChunks, schemaChunk, trestleChunks, type KnowledgeChunk } from "../src/index.ts";
 
 // Made-up text shaped like the real sources; never the documents themselves.
 
@@ -237,5 +237,23 @@ describe("handbookChunks", () => {
 
   it("stops at the end of the tables", () => {
     expect(byId()["handbook:california_sold.SampleContractDate"].text).not.toContain("join");
+  });
+});
+
+describe("schemaChunk", () => {
+  it("lists every column with its type, in table order, with the count", () => {
+    const chunk = schemaChunk("sample_table", [
+      { name: "RefKey", type: "bigint" },
+      { name: "SalePrice", type: "double" },
+      { name: "Town", type: "varchar" },
+    ]);
+    expect(chunk).toEqual({
+      id: "schema:sample_table",
+      source: "schema",
+      title: "Schema of sample_table (from the database)",
+      text: "Schema of sample_table (from the database)\nsample_table has 3 columns: RefKey (bigint), SalePrice (double), Town (varchar).",
+      names: ["sample_table"],
+      embed: true,
+    });
   });
 });
