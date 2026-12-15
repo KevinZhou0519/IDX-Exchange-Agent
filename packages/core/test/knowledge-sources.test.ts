@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanPdfText } from "../src/index.ts";
+import { cleanPdfText, primerChunks, type KnowledgeChunk } from "../src/index.ts";
 
 // Made-up text shaped like the real sources; never the documents themselves.
 
@@ -21,5 +21,75 @@ describe("cleanPdfText", () => {
 
   it("keeps lines that only resemble furniture", () => {
     expect(cleanPdfText("Confidential details follow", furniture)).toBe("Confidential details follow");
+  });
+});
+
+describe("primerChunks", () => {
+  const filler = (words: number) => Array.from({ length: words }, (_, i) => `word${i}`).join(" ") + ".";
+  const PRIMER = [
+    "Sample Field Guide",
+    "For readers new to the field",
+    "1. Where Records Come From",
+    "Records start in a shared listing service.",
+    "2. The Deal Steps",
+    "Every deal moves through steps. Here is the short list:",
+    "1. Offer is made",
+    "2. Offer is accepted",
+    "Field Name Example Value What It Means",
+    "Status Code Home is live and",
+    "open to offers",
+    "3. Time to Sell (TTS)",
+    "Time to Sell counts the days from listing to contract.",
+  ].join("\n");
+  const byId = (chunks: KnowledgeChunk[]) => Object.fromEntries(chunks.map((c) => [c.id, c]));
+
+  it("makes one piece per numbered section, titled and starting with its title", () => {
+    const chunks = byId(primerChunks(PRIMER));
+    expect(Object.keys(chunks)).toEqual(["primer:0", "primer:1", "primer:2", "primer:3"]);
+    expect(chunks["primer:1"]).toMatchObject({
+      source: "primer",
+      title: "Primer §1 Where Records Come From",
+      text: "Primer §1 Where Records Come From\nRecords start in a shared listing service.",
+      embed: true,
+    });
+    expect(chunks["primer:0"]).toMatchObject({ title: "Primer: introduction", text: "Primer: introduction\nSample Field Guide\nFor readers new to the field" });
+  });
+
+  it("keeps a numbered list inside a section in that section", () => {
+    const deal = byId(primerChunks(PRIMER))["primer:2"];
+    expect(deal.text).toContain("1. Offer is made\n2. Offer is accepted");
+    expect(deal.text).toContain("Status Code Home is live and\nopen to offers");
+  });
+
+  it("adds an abbreviation in a title to the lookup names", () => {
+    expect(byId(primerChunks(PRIMER))["primer:3"].names).toEqual(["tts"]);
+    expect(byId(primerChunks(PRIMER))["primer:1"].names).toEqual([]);
+  });
+
+  it("splits a section over 2,000 characters at its sub-headings, only where a sentence ended before", () => {
+    const long = [
+      "1. The Long Section",
+      filler(150),
+      "Stage One — Listing",
+      filler(150),
+      "Field Name Example Value What It Means",
+      "Short Table Cell",
+      "The table ends here.",
+      "Stage Two — Closing",
+      filler(150),
+    ].join("\n");
+    const chunks = primerChunks(long).filter((c) => c.id !== "primer:0");
+    expect(chunks.map((c) => c.id)).toEqual(["primer:1.1", "primer:1.2", "primer:1.3"]);
+    expect(chunks.map((c) => c.title)).toEqual([
+      "Primer §1 The Long Section",
+      "Primer §1 The Long Section: Stage One — Listing",
+      "Primer §1 The Long Section: Stage Two — Closing",
+    ]);
+    expect(chunks[1].text).toContain("Short Table Cell");
+    for (const c of chunks) expect(c.text.length).toBeLessThanOrEqual(2_100);
+  });
+
+  it("leaves a section of 2,000 characters or less whole", () => {
+    expect(primerChunks(["1. Short", "Stage One — Listing", "Some text."].join("\n")).map((c) => c.id)).toEqual(["primer:1"]);
   });
 });

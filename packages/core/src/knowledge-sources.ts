@@ -33,3 +33,66 @@ export function cleanPdfText(text: string, furniture: RegExp[]): string {
     .filter((line) => !furniture.some((pattern) => pattern.test(line)));
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
+
+/** A Primer section longer than this is split at its sub-headings. */
+const PRIMER_PIECE_CHARS = 2_000;
+
+type Part = { heading?: string; lines: string[] };
+
+const piece = (id: string, source: KnowledgeSource, title: string, body: string[], names: string[], embed = true): KnowledgeChunk => ({
+  id,
+  source,
+  title,
+  text: [title, ...body].join("\n").trim(),
+  names,
+  embed,
+});
+
+const sizeOf = (part: Part) => part.lines.join("\n").length + (part.heading?.length ?? 0);
+
+/** A short title-like line right after a finished sentence ("…area." then "What Is an MLS?"); table cells don't follow a sentence. */
+function isSubHeading(line: string, previous: string | undefined): boolean {
+  return line.length <= 60 && /^[A-Z]/.test(line) && !/[.,:;]$/.test(line) && /[.!?]$/.test(previous ?? "");
+}
+
+/** Splits a long section at its sub-headings, then joins neighbours back while they fit. */
+function splitSection(lines: string[]): Part[] {
+  if (lines.join("\n").length <= PRIMER_PIECE_CHARS) return [{ lines }];
+  const parts: Part[] = [{ lines: [] }];
+  lines.forEach((line, i) => {
+    if (i > 0 && isSubHeading(line, lines[i - 1])) parts.push({ heading: line, lines: [] });
+    else parts.at(-1)!.lines.push(line);
+  });
+  const joined: Part[] = [];
+  for (const part of parts) {
+    const last = joined.at(-1);
+    if (last && sizeOf(last) + sizeOf(part) <= PRIMER_PIECE_CHARS) last.lines.push(...(part.heading ? [part.heading] : []), ...part.lines);
+    else joined.push(part);
+  }
+  return joined;
+}
+
+/**
+ * The Primer as pieces: the text before section 1, then one piece per numbered
+ * section ("8. Days on Market (DOM)"), long ones split at sub-headings. A
+ * number only starts a section when it is the next one and the line reads like
+ * a title, so a numbered list inside a section stays in it.
+ */
+export function primerChunks(text: string): KnowledgeChunk[] {
+  const sections: { n: number; title: string; lines: string[] }[] = [{ n: 0, title: "", lines: [] }];
+  for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    const heading = /^(\d{1,2})\.\s+(\S.*)$/.exec(line);
+    const next = sections.at(-1)!.n + 1;
+    if (heading && Number(heading[1]) === next && heading[2].length <= 70 && !heading[2].endsWith(".")) {
+      sections.push({ n: next, title: heading[2], lines: [] });
+    } else sections.at(-1)!.lines.push(line);
+  }
+  return sections.flatMap(({ n, title, lines }) => {
+    if (n === 0) return lines.length ? [piece("primer:0", "primer", "Primer: introduction", lines, [])] : [];
+    const names = [...title.matchAll(/\(([A-Z]{2,6})\)/g)].map((m) => m[1].toLowerCase());
+    const base = `Primer §${n} ${title}`;
+    const parts = splitSection(lines);
+    if (parts.length === 1) return [piece(`primer:${n}`, "primer", base, lines, names)];
+    return parts.map((part, i) => piece(`primer:${n}.${i + 1}`, "primer", part.heading ? `${base}: ${part.heading}` : base, part.lines, names));
+  });
+}
