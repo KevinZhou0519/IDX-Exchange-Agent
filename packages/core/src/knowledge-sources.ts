@@ -96,3 +96,48 @@ export function primerChunks(text: string): KnowledgeChunk[] {
     return parts.map((part, i) => piece(`primer:${n}.${i + 1}`, "primer", part.heading ? `${base}: ${part.heading}` : base, part.lines, names));
   });
 }
+
+const TRESTLE_TYPE = "(String|Int32|Int64|Decimal|Boolean|DateTime|DateTimeOffset|Enum)";
+/** "Name [PickList] Type [Size] [definition…]". */
+const TRESTLE_FIELD = new RegExp(`^([A-Z][A-Za-z0-9]+)(?: ([A-Z][A-Za-z0-9]+))? ${TRESTLE_TYPE}(?: (\\d+(?:\\.\\d+)?))?(?: (.*))?$`);
+/** "Name PickList", with "Enum" alone on the next line. */
+const TRESTLE_ENUM_NAME = /^([A-Z][A-Za-z0-9]+) ([A-Z][A-Za-z0-9]+)$/;
+/** Lines repeated on every page or marking key fields; never part of a definition. */
+const TRESTLE_FURNITURE = new Set(["GET", "Field Type Size Description", "InKey", "Key InKey", "Name Target"]);
+
+type TrestleField = { name: string; type: string; size?: string; list?: string; definition: string[] };
+
+/**
+ * Trestle's field list as pieces: the text before "Fields" as one intro piece,
+ * then one piece per field, "ClosePrice (Decimal 14.2): The amount …". Stops at
+ * the "Expands" list that follows the fields.
+ */
+export function trestleChunks(text: string): KnowledgeChunk[] {
+  const lines = text.split("\n").map((l) => l.trim()).filter((l) => l && !TRESTLE_FURNITURE.has(l));
+  const start = lines.indexOf("Fields");
+  const end = lines.indexOf("Expands", start);
+  const intro = start < 0 ? [] : lines.slice(0, start);
+  const body = lines.slice(start + 1, end < 0 ? undefined : end);
+  const fields: TrestleField[] = [];
+  for (let i = 0; i < body.length; i++) {
+    const line = body[i];
+    const field = TRESTLE_FIELD.exec(line);
+    const enumName = !field && body[i + 1] === "Enum" ? TRESTLE_ENUM_NAME.exec(line) : null;
+    if (field) {
+      const [, name, list, type, size, rest] = field;
+      fields.push({ name, type, size, list, definition: rest ? [rest] : [] });
+    } else if (enumName) {
+      fields.push({ name: enumName[1], type: "Enum", list: enumName[2], definition: [] });
+      i++; // the "Enum" line
+    } else fields.at(-1)?.definition.push(line);
+  }
+  const resource = intro[0]?.split(" ")[0] ?? "Property";
+  const introTitle = `Trestle: about the ${resource} resource`;
+  return [
+    ...(intro.length ? [piece("trestle:intro", "trestle", introTitle, intro, [])] : []),
+    ...fields.map(({ name, type, size, list, definition }) => {
+      const kind = [type, list ?? size].filter(Boolean).join(" ");
+      return piece(`trestle:${name}`, "trestle", `Trestle field ${name}`, [`${name} (${kind}): ${definition.join(" ")}`.trim()], [name.toLowerCase()]);
+    }),
+  ];
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanPdfText, primerChunks, type KnowledgeChunk } from "../src/index.ts";
+import { cleanPdfText, primerChunks, trestleChunks, type KnowledgeChunk } from "../src/index.ts";
 
 // Made-up text shaped like the real sources; never the documents themselves.
 
@@ -91,5 +91,75 @@ describe("primerChunks", () => {
 
   it("leaves a section of 2,000 characters or less whole", () => {
     expect(primerChunks(["1. Short", "Stage One — Listing", "Some text."].join("\n")).map((c) => c.id)).toEqual(["primer:1"]);
+  });
+});
+
+describe("trestleChunks", () => {
+  const TRESTLE = [
+    "Sample Resource",
+    "AlphaKey is the primary key of the Sample resource.",
+    "Fields",
+    "AlphaCount Int32 4 How many alphas the home has.",
+    "AlphaPrice Decimal 14.2 The amount paid for the alpha,",
+    "under the agreement.",
+    "BetaSource BetaSourceList Enum A pick list of where the beta came from.",
+    "GET",
+    "Field Type Size Description",
+    "BetaYN Boolean",
+    "Whether the home has a beta.",
+    "GammaKind GammaKindList",
+    "Enum",
+    "The kinds of gamma,",
+    "InKey",
+    "Key InKey",
+    "listed by the agent.",
+    "GammaNumeric Int64 10 GammaNumeric",
+    "Expands",
+    "Agent Member",
+    "Name Target",
+  ].join("\n");
+  const byId = () => Object.fromEntries(trestleChunks(TRESTLE).map((c) => [c.id, c]));
+
+  it("makes one piece per field, in order, after an intro piece", () => {
+    expect(Object.keys(byId())).toEqual([
+      "trestle:intro",
+      "trestle:AlphaCount",
+      "trestle:AlphaPrice",
+      "trestle:BetaSource",
+      "trestle:BetaYN",
+      "trestle:GammaKind",
+      "trestle:GammaNumeric",
+    ]);
+    expect(byId()["trestle:intro"]).toMatchObject({
+      title: "Trestle: about the Sample resource",
+      text: "Trestle: about the Sample resource\nSample Resource\nAlphaKey is the primary key of the Sample resource.",
+      names: [],
+    });
+  });
+
+  it("writes a field as name, type and size, then its whole definition", () => {
+    expect(byId()["trestle:AlphaPrice"]).toEqual({
+      id: "trestle:AlphaPrice",
+      source: "trestle",
+      title: "Trestle field AlphaPrice",
+      text: "Trestle field AlphaPrice\nAlphaPrice (Decimal 14.2): The amount paid for the alpha, under the agreement.",
+      names: ["alphaprice"],
+      embed: true,
+    });
+  });
+
+  it("reads pick-list fields, with Enum on the same line or the next", () => {
+    expect(byId()["trestle:BetaSource"].text).toContain("BetaSource (Enum BetaSourceList): A pick list of where the beta came from.");
+    expect(byId()["trestle:GammaKind"].text).toContain("GammaKind (Enum GammaKindList): The kinds of gamma, listed by the agent.");
+  });
+
+  it("drops page furniture and key markers inside definitions, and reads a definition that starts on the next line", () => {
+    expect(byId()["trestle:BetaSource"].text).not.toMatch(/GET|Field Type/);
+    expect(byId()["trestle:GammaKind"].text).not.toMatch(/InKey/);
+    expect(byId()["trestle:BetaYN"].text).toContain("BetaYN (Boolean): Whether the home has a beta.");
+  });
+
+  it("stops at the Expands list", () => {
+    expect(byId()["trestle:GammaNumeric"].text).toBe("Trestle field GammaNumeric\nGammaNumeric (Int64 10): GammaNumeric");
   });
 });
