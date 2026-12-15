@@ -29,3 +29,4 @@ export * from "./recommend-score.ts";
 export * from "./price-check.ts";
 export * from "./recommend.ts";
 export * from "./knowledge-sources.ts";
+export * from "./knowledge-index.ts";

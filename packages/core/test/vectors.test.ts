@@ -8,6 +8,20 @@ const tempFile = () => join(mkdtempSync(join(tmpdir(), "idx-vectors-")), "nested
 const vec = (...xs: number[]) => normalize(Float32Array.from(xs));
 
 describe("vector store", () => {
+  it("keeps knowledge vectors in their own table of the same file", () => {
+    const path = tempFile();
+    const listings = createVectorStore(path, "m1", 3);
+    const knowledge = createVectorStore(path, "m1", 3, "knowledge_embeddings");
+    listings.put([{ id: "L1", hash: "h1", vector: vec(1, 0, 0) }]);
+    knowledge.put([{ id: "primer:8", hash: "h2", vector: vec(0, 1, 0) }]);
+    expect(listings.load().ids).toEqual(["L1"]);
+    expect(knowledge.load().ids).toEqual(["primer:8"]);
+    knowledge.remove(["L1"]);
+    expect(listings.hashes()).toEqual(new Map([["L1", "h1"]]));
+    listings.close();
+    knowledge.close();
+  });
+
   it("round-trips vectors exactly", () => {
     const store = createVectorStore(tempFile(), "m1", 3);
     const a = vec(1, 2, 3);
