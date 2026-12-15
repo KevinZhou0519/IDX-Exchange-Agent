@@ -56,7 +56,7 @@ const STOP_WORDS = new Set(
 const words = (text: string) => (text.toLowerCase().match(/[a-z0-9_]+/g) ?? []).filter((w) => !STOP_WORDS.has(w));
 
 /** A word written like a name (Q_Rooms2, ClosePrice, DOM, california_sold), not plain English. */
-const looksLikeName = (word: string) => /_|\d|[a-z][A-Z]|^[A-Z]{2,}$/.test(word);
+export const looksLikeName = (word: string) => /_|\d|[a-z][A-Z]|^[A-Z]{2,}$/.test(word);
 
 /** The question with the documents' own words for its synonyms added. */
 export function expandQuestion(question: string): string {
