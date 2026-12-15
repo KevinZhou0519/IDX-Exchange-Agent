@@ -1,8 +1,9 @@
 // Week 8: the knowledge sources (the Data Analyst Primer, Trestle's field
-// definitions, the handbook's field table, the table schemas) as pieces the
-// knowledge search can return whole. Pure text in, pieces out: reading the PDFs
-// and the database happens in scripts/build-knowledge.ts, and the documents
-// themselves never enter the repo.
+// definitions, the handbook's field table, the table schemas, market
+// summaries) as pieces the knowledge search can return whole. Pure data in,
+// pieces out: reading the PDFs and the database happens in
+// scripts/build-knowledge.ts, and the documents themselves never enter the repo.
+import type { MarketReport } from "./market.ts";
 
 export type KnowledgeSource = "primer" | "trestle" | "handbook" | "schema" | "market";
 
@@ -211,4 +212,33 @@ export function handbookChunks(text: string): KnowledgeChunk[] {
 export function schemaChunk(table: string, columns: { name: string; type: string }[]): KnowledgeChunk {
   const list = columns.map((c) => `${c.name} (${c.type})`).join(", ");
   return piece(`schema:${table}`, "schema", `Schema of ${table} (from the database)`, [`${table} has ${columns.length} columns: ${list}.`], [table.toLowerCase()]);
+}
+
+const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
+
+/**
+ * A dated market summary for one city, from the Week 5 market report: for
+ * "What did the Irvine market look like?". Numbers it lacks are left out, and
+ * it points to market_report for current numbers.
+ */
+export function marketChunk(report: MarketReport, madeOn: string): KnowledgeChunk {
+  const o = report.overall;
+  const s = report.supply;
+  const say = (label: string, value: number | null, format: (n: number) => string) => (value === null ? [] : [`${label} ${format(value)}.`]);
+  const sales = [
+    `Sales from ${report.window.first} to ${report.window.last}: ${o.sales.toLocaleString("en-US")} homes sold.`,
+    ...say("Median price", o.medianPrice, usd),
+    ...say("Median price per square foot", o.medianPricePerSqft, usd),
+    ...say("Median days on market", o.medianDaysOnMarket, String),
+    ...say("Median sale-to-list ratio", o.medianSaleToListPct, (n) => `${n}%`),
+    ...say("Sold over asking", o.soldOverAskingPct, (n) => `${n}%`),
+    ...say("Sold after a price cut", o.soldAfterPriceCutPct, (n) => `${n}%`),
+  ].join(" ");
+  const supply = [
+    `Homes for sale now: ${s.activeListings.toLocaleString("en-US")}.`,
+    ...say("About", s.salesPerMonth, (n) => `${n} sales a month`),
+    ...say("About", s.monthsOfSupply, (n) => `${n} months of supply`),
+  ].join(" ");
+  const title = `Market summary: ${report.city}`;
+  return piece(`market:${report.city.toLowerCase()}`, "market", title, [sales, supply, `Snapshot made ${madeOn}; for current numbers use market_report.`], []);
 }

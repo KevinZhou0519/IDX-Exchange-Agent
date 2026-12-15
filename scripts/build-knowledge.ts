@@ -3,9 +3,10 @@
 // to the agent's state folder, outside the repo.
 //
 // Usage: corepack pnpm knowledge --primer <pdf> --trestle <pdf> --handbook <pdf>
-//        [--handbook-pages 4-6] [--out <file>]
+//        [--handbook-pages 4-6] [--market-cities 10] [--out <file>]
 //
-// Reads the column lists from MySQL as the read-only user. Prints how many
+// Reads the column lists, and a dated market summary for each of the cities
+// with the most sales, from MySQL as the read-only user. Prints how many
 // pieces each source gave, which pieces hold the handbook's three test answers,
 // and how many columns of each table have a definition. Never prints document text.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -13,14 +14,21 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import {
+  activeByType,
+  buildReport,
+  citySales,
   cleanPdfText,
   createDb,
   handbookChunks,
+  marketChunk,
   primerChunks,
   schemaChunk,
   tableColumns,
+  topSoldCities,
   trestleChunks,
+  windowOf,
   type KnowledgeChunk,
+  type MarketSaleRow,
 } from "../packages/core/src/index.ts";
 import { pdfText } from "./lib/pdf-text.ts";
 
@@ -39,15 +47,18 @@ const { values } = parseArgs({
     trestle: { type: "string" },
     handbook: { type: "string" },
     "handbook-pages": { type: "string", default: "4-6" },
+    "market-cities": { type: "string", default: "10" },
     out: { type: "string" },
   },
 });
 const fail = (message: string): never => {
-  console.error(`${message}\nUsage: corepack pnpm knowledge --primer <pdf> --trestle <pdf> --handbook <pdf> [--handbook-pages 4-6] [--out <file>]`);
+  console.error(`${message}\nUsage: corepack pnpm knowledge --primer <pdf> --trestle <pdf> --handbook <pdf> [--handbook-pages 4-6] [--market-cities 10] [--out <file>]`);
   process.exit(1);
 };
 if (!values.primer || !values.trestle || !values.handbook) fail("Give the three documents: --primer, --trestle and --handbook.");
 const pages = /^(\d+)-(\d+)$/.exec(values["handbook-pages"]!) ?? fail("--handbook-pages must look like 4-6.");
+const marketCities = Number(values["market-cities"]);
+if (!Number.isInteger(marketCities) || marketCities < 0) fail("--market-cities must be a whole number, 0 or more.");
 const stateDir = process.env.IDX_STATE_DIR ?? join(homedir(), ".openclaw", "idx-agent");
 const out = values.out ?? join(stateDir, "knowledge", "chunks.json");
 
@@ -63,6 +74,15 @@ try {
     columns[table] = await db.query<{ name: string; type: string }>(tableColumns(table));
     chunks.push(schemaChunk(table, columns[table]));
   }
+  const madeOn = new Date().toISOString().slice(0, 10);
+  const window = await windowOf(db);
+  for (const { city } of marketCities ? await db.query<{ city: string }>(topSoldCities(marketCities)) : []) {
+    const [rows, active] = await Promise.all([
+      db.query<MarketSaleRow>(citySales([city])),
+      db.query<{ type: string | null; total: number }>(activeByType([city])),
+    ]);
+    chunks.push(marketChunk(buildReport(city, rows, active, window), madeOn));
+  }
 } finally {
   await db.close();
 }
@@ -76,7 +96,7 @@ mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, JSON.stringify(chunks, null, 1));
 
 const count = (source: string) => chunks.filter((c) => c.source === source).length;
-console.log(`pieces: ${chunks.length} (primer ${count("primer")}, trestle ${count("trestle")}, handbook ${count("handbook")}, schema ${count("schema")})`);
+console.log(`pieces: ${chunks.length} (primer ${count("primer")}, trestle ${count("trestle")}, handbook ${count("handbook")}, schema ${count("schema")}, market ${count("market")})`);
 console.log(`to embed: ${chunks.filter((c) => c.embed).length}; never embedded (handbook): ${chunks.filter((c) => !c.embed).length}`);
 const holding = (pattern: RegExp) => chunks.filter((c) => pattern.test(c.text)).map((c) => c.id).slice(0, 6).join(", ") || "none";
 console.log(`"What does DOM mean?"            → ${holding(/Days on Market \(DOM\)/)}`);

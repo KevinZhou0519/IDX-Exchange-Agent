@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanPdfText, handbookChunks, primerChunks, schemaChunk, trestleChunks, type KnowledgeChunk } from "../src/index.ts";
+import { cleanPdfText, handbookChunks, marketChunk, primerChunks, schemaChunk, trestleChunks, type KnowledgeChunk, type MarketReport } from "../src/index.ts";
 
 // Made-up text shaped like the real sources; never the documents themselves.
 
@@ -253,6 +253,45 @@ describe("schemaChunk", () => {
       title: "Schema of sample_table (from the database)",
       text: "Schema of sample_table (from the database)\nsample_table has 3 columns: RefKey (bigint), SalePrice (double), Town (varchar).",
       names: ["sample_table"],
+      embed: true,
+    });
+  });
+});
+
+describe("marketChunk", () => {
+  const report: MarketReport = {
+    city: "Sampletown",
+    window: { first: "2030-01-01", last: "2030-06-15" },
+    overall: {
+      sales: 1234,
+      medianPrice: 987650,
+      medianPricePerSqft: 512.5,
+      medianDaysOnMarket: 21,
+      medianSaleToListPct: 99.1,
+      soldOverAskingPct: 40.2,
+      soldAfterPriceCutPct: null,
+    },
+    byType: [],
+    byZip: [],
+    byMonth: [],
+    change: null,
+    supply: { activeListings: 321, salesPerMonth: 205.7, monthsOfSupply: null },
+    notes: [],
+  };
+
+  it("writes a dated summary in words, leaving out numbers it doesn't have", () => {
+    expect(marketChunk(report, "2030-06-20")).toEqual({
+      id: "market:sampletown",
+      source: "market",
+      title: "Market summary: Sampletown",
+      text: [
+        "Market summary: Sampletown",
+        "Sales from 2030-01-01 to 2030-06-15: 1,234 homes sold. Median price $987,650. Median price per square foot $512.5. " +
+          "Median days on market 21. Median sale-to-list ratio 99.1%. Sold over asking 40.2%.",
+        "Homes for sale now: 321. About 205.7 sales a month.",
+        "Snapshot made 2030-06-20; for current numbers use market_report.",
+      ].join("\n"),
+      names: [],
       embed: true,
     });
   });
