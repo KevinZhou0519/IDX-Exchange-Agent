@@ -8,7 +8,7 @@ description: Use when the user asks what something means or how something works 
 `mls_knowledge` looks up the reference documents: the Real Estate Data Analyst
 Primer, Trestle's RESO field definitions, the database schema, the handbook's
 field table and dated market summaries. It returns up to 4 `pieces`, each with
-its `source`, `title` and `text`.
+its `source`, `title`, `text` and a ready-made `cite`.
 
 ## 1. Which tool
 
@@ -36,8 +36,9 @@ Irvine?") calls both and answers the meaning first.
   the user's word differs from the documents' (list-to-close vs sale-to-list),
   say they mean the same thing. For a column list, give the count and the
   names. A market summary is a dated snapshot: give its dates and offer current
-  numbers from `market_report`. End with one source line, e.g.
-  "(Source: Real Estate Data Analyst Primer, §8 Days on Market)". If the
+  numbers from `market_report`. End with one source line built from the used
+  pieces' `cite`, e.g. "(Source: Real Estate Data Analyst Primer, §8 Days on
+  Market)". If the
   pieces don't answer the question, say the reference documents don't cover
   it; never fill in from memory or the web.
 - **`undefinedFields`** not empty: say each of those columns exists in the

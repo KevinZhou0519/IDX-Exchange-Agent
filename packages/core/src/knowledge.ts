@@ -11,7 +11,7 @@ export type KnowledgeDeps = {
   embedder: Embedder;
 };
 
-export type KnowledgePiece = { n: number; id: string; source: string; title: string; text: string };
+export type KnowledgePiece = { n: number; id: string; source: string; title: string; cite: string; text: string };
 
 export type KnowledgeResult = {
   outcome: "ok" | "not_found" | "needs_retry" | "unavailable";
@@ -31,12 +31,19 @@ const SOURCE_NAMES: Record<KnowledgeSource, string> = {
 
 const PIECES_FOUND = 4;
 
+/** The piece's title without the document name the source label already gives ("Primer §8 …" → "§8 …"). */
+function citeTitle(title: string): string {
+  return title
+    .replace(/^(Primer|Trestle field|Trestle:|Handbook:|Market summary:|Schema of)\s+/, "")
+    .replace(/ \(from the database\)$/, "");
+}
+
 const ANSWER =
   "Answer the user's question using only the text in `pieces`, in plain words and a few sentences; add nothing from outside them. " +
   "Explain a term the way the pieces do, and when the user's word differs from the documents' (\"list-to-close\" vs \"sale-to-list\"), say they mean the same. " +
   "For a list of columns, give the count and the names as the pieces give them. A market summary is a dated snapshot: say its dates, " +
   "and for current numbers call market_report. Never calculate a number. " +
-  'End with one line naming where it came from, e.g. "(Source: Real Estate Data Analyst Primer, §8 Days on Market)", using each used piece\'s `source` and `title`. ' +
+  'End with one line naming where it came from, e.g. "(Source: Real Estate Data Analyst Primer, §8 Days on Market)", built from each used piece\'s `cite`. ' +
   "If the pieces don't answer the question, say the reference documents don't cover it.";
 
 const NOT_FOUND =
@@ -90,6 +97,7 @@ export async function knowledgeAnswer(deps: KnowledgeDeps, input: unknown): Prom
     id: hit.id,
     source: SOURCE_NAMES[hit.source],
     title: hit.title,
+    cite: `${SOURCE_NAMES[hit.source]}, ${citeTitle(hit.title)}`,
     text: hit.text,
   }));
   if (!pieces.length) return empty("not_found", NOT_FOUND);

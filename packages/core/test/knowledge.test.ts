@@ -29,6 +29,7 @@ describe("knowledgeAnswer", () => {
       id: "primer:8",
       source: "Real Estate Data Analyst Primer",
       title: "Primer §8 Days on Market (DOM)",
+      cite: "Real Estate Data Analyst Primer, §8 Days on Market (DOM)",
       text: CHUNKS[0].text,
     });
     expect(result.pieces.length).toBeLessThanOrEqual(4);
@@ -42,6 +43,16 @@ describe("knowledgeAnswer", () => {
     expect(result.pieces.map((p) => p.source)).toEqual(
       expect.arrayContaining(["IDX Exchange handbook field table", "Trestle (RESO) field definitions", "database schema"]),
     );
+  });
+
+  it("cites each piece without repeating the document's name", async () => {
+    const result = await knowledgeAnswer(deps(), { question: "What are Q_Rooms2 and SoldAmount in homes?" });
+    expect(Object.fromEntries(result.pieces.map((p) => [p.id, p.cite]))).toMatchObject({
+      "handbook:homes.Q_Rooms2": "IDX Exchange handbook field table, homes.Q_Rooms2",
+      "trestle:SoldAmount": "Trestle (RESO) field definitions, SoldAmount",
+      "schema:homes": "database schema, homes",
+    });
+    expect(result.instruction).toMatch(/`cite`/);
   });
 
   it("names a column that exists but that no document defines", async () => {
