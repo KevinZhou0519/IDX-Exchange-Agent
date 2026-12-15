@@ -17,8 +17,8 @@ WhatsApp; the agent answers from California MLS data: active listings
 | 5 | Market statistics from sold comps | Done |
 | 6 | Embeddings and semantic search | Done |
 | 7 | Recommendation engine | Done |
-| 8 | RAG over MLS field definitions | Next |
-| 9 | Multi-agent orchestration | |
+| 8 | RAG over MLS field definitions | Done |
+| 9 | Multi-agent orchestration | Next |
 | 10 | WhatsApp communication layer | |
 | 11 | Email agents with approval guardrails | |
 | 12 | Capstone demo | |
@@ -50,6 +50,14 @@ WhatsApp → OpenClaw Gateway → agent (Gemini) → update_search
    → 5 matches, each with "Similar because: …" → a price check: asking $/sq ft
      against similar homes sold within 1–3 miles (or the city), never called
      a good or bad deal
+
+"What does DOM mean?" / "What columns are in california_sold?" → mls_knowledge
+   → the 4 best pieces of the reference documents (Data Analyst Primer, Trestle
+     field definitions, the handbook's field table, the table schemas, dated
+     market summaries): an exact field or table name first, else keywords and
+     vectors together → answered from those pieces only, with a source line;
+     a column no document defines is said to be undefined, never guessed;
+     "what's the DOM in Irvine?" still goes to market_report
 ```
 
 ## Running it locally
@@ -84,6 +92,14 @@ Prerequisites: Node 24.16+, pnpm (via corepack), MySQL 8.4, Python 3.12.
    GEMINI_API_KEY=... corepack pnpm embed
    ```
    They are stored in `~/.openclaw/idx-agent/embeddings.sqlite`, never in the repo.
+   For knowledge questions (Week 8), build the document pieces from the PDFs the
+   program provides (not in this repo), then embed them (about $0.01; the
+   handbook's pieces are never sent):
+   ```bash
+   corepack pnpm knowledge --primer <primer.pdf> --trestle <trestle.pdf> --handbook <handbook.pdf>
+   GEMINI_API_KEY=... corepack pnpm embed:knowledge
+   ```
+   The pieces go to `~/.openclaw/idx-agent/knowledge/chunks.json`.
 6. Start the Gateway and open the dashboard:
    ```bash
    corepack pnpm openclaw gateway
@@ -106,11 +122,13 @@ packages/
                            saved searches (SQLite), the search service, market reports,
                            listing text for embeddings, the Gemini embedder, the
                            vector store, the search by description, and
-                           recommendations with the price check
+                           recommendations with the price check, and the
+                           document pieces, their search and the knowledge answer
   openclaw-plugin/         OpenClaw adapter: update_search, show_listings,
-                           show_sold_comps, market_report, mls_semantic_search and
-                           mls_recommend tools + the property-search, market-stats,
-                           semantic-search and recommend skills
+                           show_sold_comps, market_report, mls_semantic_search,
+                           mls_recommend and mls_knowledge tools + the
+                           property-search, market-stats, semantic-search,
+                           recommend and knowledge skills
 fixtures/
   queries.json             single-message test queries (simulated and real-agent)
   conversations.json       scripted multi-turn conversations for the real agent
@@ -119,6 +137,8 @@ fixtures/
   semantic-conversations.json  search-by-description conversations for the real agent
   recommend-conversations.json  "more like this one" conversations for the real agent
                            (listing placeholders such as {{card2.mls}} are filled at run time)
+  knowledge-questions.json labelled questions and the pieces that answer them (retrieval check)
+  knowledge-conversations.json  knowledge-question conversations for the real agent
 scripts/
   setup-db.ts              read-only MySQL user + sold-comps index
   build-vocab.ts           export cities and property types from MySQL (local only)
@@ -127,6 +147,9 @@ scripts/
   semantic-experiment.ts   compare ranking settings on the labelled test set (local only)
   semantic-review.ts       write a few searches by description for a person to judge
   recommend-review.ts      write 10 listings' recommendations and price checks for a person to judge
+  build-knowledge.ts       turn the reference PDFs, the schema and market summaries into pieces (local only)
+  embed-knowledge.ts       embed the pieces (never the handbook's) into the local vector store
+  knowledge-experiment.ts  compare search settings on the labelled questions (local only)
   link-openclaw.sh         link the local OpenClaw SDK for tests
   eval-llm.ts              score the real agent on single messages
   eval-conversation.ts     score the real agent on whole conversations
@@ -155,6 +178,9 @@ Requires Node 24.16+ and an OpenClaw checkout at `~/Developer/openclaw`
 | `corepack pnpm embed` | Embed new or changed listings into `~/.openclaw/idx-agent/embeddings.sqlite` (needs `GEMINI_API_KEY`; `--dry-run` shows the cost first) |
 | `corepack pnpm eval:semantic` | Same, for search by description: also checks results stay inside the filters, quotes come from the listing, and sensitive parts are declined |
 | `corepack pnpm eval:recommend` | Same, for "more like this one": also checks every match is the same type, never the listing itself or a relisting of it, and that price-check numbers come from the data |
+| `corepack pnpm knowledge` | Build the document pieces from the reference PDFs, the schema and market summaries into `~/.openclaw/idx-agent/knowledge/chunks.json` |
+| `corepack pnpm embed:knowledge` | Embed new or changed pieces, never the handbook's (needs `GEMINI_API_KEY`; `--dry-run` shows the count first) |
+| `corepack pnpm eval:knowledge` | Same, for knowledge questions: also checks the right pieces were found, a source line is given, undefined columns are said to be undefined, numbers go to `market_report`, and questions about the agent itself are declined |
 
 Install the plugin once (from the OpenClaw checkout):
 
