@@ -157,12 +157,19 @@ type HandbookRow = { table: string; name: string; type: string; description: str
  * The handbook's schema tables as pieces, one per column: "rets_property.L_Keyword2
  * (INT): Bedrooms total". Names the PDF wrapped mid-word ("…DirectPho" / "ne") are
  * joined when the next line starts with a type; a one-word line before a whole row
- * ends the previous description instead. Never embedded: the handbook is confidential.
+ * ends the previous description instead. Given the database's column names per
+ * table, a wrapped name is the fragments that spell a real column, and a line that
+ * only looks like a row ("as DATE values …") stays description.
+ * Never embedded: the handbook is confidential.
  */
-export function handbookChunks(text: string): KnowledgeChunk[] {
+export function handbookChunks(text: string, columns?: Record<string, string[]>): KnowledgeChunk[] {
   const rows: HandbookRow[] = [];
   let table: string | undefined;
   let pending: string[] = [];
+  const known = () => (table && columns?.[table] ? new Set(columns[table].map((c) => c.toLowerCase())) : null);
+  /** Where the fragments of a wrapped name start in `pending` (with `tail` after them), or -1. */
+  const realNameStart = (names: Set<string>, tail = "") =>
+    pending.findIndex((_, i) => names.has((pending.slice(i).join("") + tail).toLowerCase()));
   const continueDescription = (words: string[]) => {
     if (words.length) rows.at(-1)?.description.push(...words);
   };
@@ -177,12 +184,21 @@ export function handbookChunks(text: string): KnowledgeChunk[] {
     if (!table || line === "Column Type Description") continue;
     const row = HANDBOOK_ROW.exec(line);
     const rest = !row && pending.length ? HANDBOOK_ROW_REST.exec(line) : null;
-    if (row) {
+    const names = known();
+    if (row && names && !names.has(row[1].toLowerCase())) {
+      // Not a column: the end of a name wrapped onto the lines above, or a description line.
+      const start = realNameStart(names, row[1]);
+      continueDescription(pending.splice(0, start < 0 ? pending.length : start));
+      if (start < 0) continueDescription([line]);
+      else rows.push({ table, name: pending.splice(0).join("") + row[1], type: row[2] + (row[3] ?? ""), description: row[4] ? [row[4]] : [] });
+    } else if (row) {
       continueDescription(pending.splice(0));
       rows.push({ table, name: row[1], type: row[2] + (row[3] ?? ""), description: row[4] ? [row[4]] : [] });
     } else if (rest) {
-      // The name starts at its last capitalised fragment; one-word lines before it end the previous description.
-      const first = pending.findLastIndex((word) => /^[A-Z]/.test(word));
+      // The fragments spelling a real column; without the column names, the last capitalised fragment.
+      // One-word lines before the name end the previous description.
+      const real = names ? realNameStart(names) : -1;
+      const first = real >= 0 ? real : pending.findLastIndex((word) => /^[A-Z]/.test(word));
       continueDescription(pending.splice(0, Math.max(first, 0)));
       rows.push({ table, name: pending.splice(0).join(""), type: rest[1] + (rest[2] ?? ""), description: rest[3] ? [rest[3]] : [] });
     } else if (ONE_WORD.test(line)) pending.push(line);

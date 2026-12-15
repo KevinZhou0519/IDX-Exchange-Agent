@@ -62,18 +62,19 @@ if (!Number.isInteger(marketCities) || marketCities < 0) fail("--market-cities m
 const stateDir = process.env.IDX_STATE_DIR ?? join(homedir(), ".openclaw", "idx-agent");
 const out = values.out ?? join(stateDir, "knowledge", "chunks.json");
 
-const chunks: KnowledgeChunk[] = [
-  ...primerChunks(cleanPdfText(await pdfText(values.primer!), FURNITURE.primer)),
-  ...trestleChunks(cleanPdfText(await pdfText(values.trestle!), FURNITURE.trestle)),
-  ...handbookChunks(cleanPdfText(await pdfText(values.handbook!, [Number(pages[1]), Number(pages[2])]), FURNITURE.handbook)),
-];
+const chunks: KnowledgeChunk[] = [];
 const db = createDb();
 const columns: Record<string, { name: string; type: string }[]> = {};
 try {
-  for (const table of TABLES) {
-    columns[table] = await db.query<{ name: string; type: string }>(tableColumns(table));
-    chunks.push(schemaChunk(table, columns[table]));
-  }
+  // The column names first: they tell the handbook parser where a wrapped name starts.
+  for (const table of TABLES) columns[table] = await db.query<{ name: string; type: string }>(tableColumns(table));
+  const names = Object.fromEntries(TABLES.map((t) => [t, columns[t].map((c) => c.name)]));
+  chunks.push(
+    ...primerChunks(cleanPdfText(await pdfText(values.primer!), FURNITURE.primer)),
+    ...trestleChunks(cleanPdfText(await pdfText(values.trestle!), FURNITURE.trestle)),
+    ...handbookChunks(cleanPdfText(await pdfText(values.handbook!, [Number(pages[1]), Number(pages[2])]), FURNITURE.handbook), names),
+    ...TABLES.map((t) => schemaChunk(t, columns[t])),
+  );
   const madeOn = new Date().toISOString().slice(0, 10);
   const window = await windowOf(db);
   for (const { city } of marketCities ? await db.query<{ city: string }>(topSoldCities(marketCities)) : []) {

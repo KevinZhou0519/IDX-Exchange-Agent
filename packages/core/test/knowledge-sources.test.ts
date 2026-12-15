@@ -238,6 +238,29 @@ describe("handbookChunks", () => {
   it("stops at the end of the tables", () => {
     expect(byId()["handbook:california_sold.SampleContractDate"].text).not.toContain("join");
   });
+  describe("with the database's column names", () => {
+    const COLUMNS = { rets_property: ["S_Kind", "LA1_UserFirstName", "L_Keyword7", "S_Date"], california_sold: [] };
+    const parse = (lines: string[]) =>
+      handbookChunks(["rets_property — Active Listings", "Column Type Description", ...lines, "Key Join Pattern"].join("\n"), COLUMNS);
+
+    it("joins a name wrapped just before a capital letter", () => {
+      const chunks = parse(["S_Kind VARCHAR Subtype —", "indexed", "LA1_UserFirst", "Name", "VARCHAR Agent first name"]);
+      expect(chunks.map((c) => c.id)).toEqual(["handbook:rets_property.S_Kind", "handbook:rets_property.LA1_UserFirstName"]);
+      expect(chunks[0].text).toContain("Subtype — indexed");
+      expect(chunks[0].text).not.toContain("LA1_UserFirst");
+    });
+
+    it("joins a name wrapped just after an underscore", () => {
+      const chunks = parse(["S_Kind VARCHAR Subtype", "L_", "Keyword7", "INT Sample count"]);
+      expect(chunks.map((c) => c.id)).toEqual(["handbook:rets_property.S_Kind", "handbook:rets_property.L_Keyword7"]);
+    });
+
+    it("keeps a description line that starts like a row as description", () => {
+      const chunks = parse(["S_Date VARCHAR Sample date, stored", "as DATE values in the export"]);
+      expect(chunks.map((c) => c.id)).toEqual(["handbook:rets_property.S_Date"]);
+      expect(chunks[0].text).toContain("Sample date, stored as DATE values in the export");
+    });
+  });
 });
 
 describe("schemaChunk", () => {
