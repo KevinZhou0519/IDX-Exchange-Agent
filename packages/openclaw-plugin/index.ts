@@ -1,7 +1,7 @@
 // OpenClaw adapter for the IDX agent. The only file that imports OpenClaw;
 // all behavior lives in @idx/core. Each tool is created per call with the
 // chat's session key, so every conversation has its own saved search.
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,7 @@ import {
   ExtractionSchema,
   MAX_CITIES,
   PAGE_SIZE,
+  buildKnowledgeBase,
   createDb,
   createDbCounter,
   createMessageLog,
@@ -19,6 +20,7 @@ import {
   declineFirst,
   geminiEmbedder,
   indexFromStore,
+  knowledgeAnswer,
   loadVocabulary,
   marketReport,
   recommend,
@@ -29,6 +31,9 @@ import {
   type Embedder,
   type Extraction,
   type DbConfig,
+  type KnowledgeBase,
+  type KnowledgeChunk,
+  type KnowledgeDeps,
   type MessageLog,
   type NextAction,
   type SemanticDeps,
@@ -93,6 +98,27 @@ const RecommendSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+
+const KNOWLEDGE_DESCRIPTION = [
+  "Looks up the reference documents (the Real Estate Data Analyst Primer, Trestle's RESO field definitions, the database schema,",
+  "the handbook's field table and dated market summaries) and returns the pieces that answer a knowledge question:",
+  "what a real-estate term means (DOM, escrow, sale-to-list ratio, contingency), what a data field or column means (ClosePrice, L_Keyword2),",
+  "which columns a table has, how buying, closing or financing works, or what a city's market looked like.",
+  "Put the user's question, in their words, in `question`. Answer only from the returned `pieces` and name the source.",
+  "Not for current market numbers (median price, days on market in a city now): use market_report. Not for finding homes.",
+].join(" ");
+
+const KnowledgeSchema = Type.Object(
+  { question: Type.String({ description: "The user's question, in their own words" }) },
+  { additionalProperties: false },
+);
+
+const KNOWLEDGE_UNAVAILABLE = {
+  outcome: "unavailable",
+  instruction: "Tell the user the reference documents are not available right now and to try again later. Do not answer from memory.",
+} as const;
+
+export type PluginDeps = SemanticDeps & Pick<KnowledgeDeps, "knowledge">;
 
 /** Evaluation runs only (scripts/eval-*.ts). Unset by default, so user messages are never written to disk. */
 function logForEval(tool: string, sessionKey: string, params: unknown, details: unknown) {
@@ -175,7 +201,7 @@ export function sessionScopeWarning(config: { session?: { dmScope?: string } }):
   );
 }
 
-export function createTools(deps: SemanticDeps, sessionKey: string | undefined, messages?: MessageLog) {
+export function createTools(deps: PluginDeps, sessionKey: string | undefined, messages?: MessageLog) {
   return {
     update_search: {
       name: "update_search",
@@ -287,11 +313,29 @@ export function createTools(deps: SemanticDeps, sessionKey: string | undefined, 
         });
       },
     },
+    mls_knowledge: {
+      name: "mls_knowledge",
+      label: "Reference documents",
+      description: KNOWLEDGE_DESCRIPTION,
+      parameters: KnowledgeSchema,
+      // Needs no saved search, so it also works outside a chat session.
+      async execute(_toolCallId: string, params: { question: string }) {
+        try {
+          // Code Mode does not enforce the schema; knowledgeAnswer checks the input itself.
+          const result = await knowledgeAnswer({ knowledge: deps.knowledge, embedder: deps.embedder }, params);
+          logForEval("mls_knowledge", sessionKey ?? "", params, result);
+          return textResult(JSON.stringify(result), result);
+        } catch (error) {
+          console.error("[idx-agent] knowledge lookup failed:", error);
+          return textResult(KNOWLEDGE_UNAVAILABLE.instruction, KNOWLEDGE_UNAVAILABLE);
+        }
+      },
+    },
   };
 }
 
 export type IdxTools = ReturnType<typeof createTools>;
-const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend"] as const;
+const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend", "mls_knowledge"] as const;
 
 /**
  * Loads the listing vectors the first time a search by description needs them,
@@ -311,6 +355,33 @@ export function vectorLoader(path: string, model: string, dimensions: number): (
     } finally {
       store.close();
     }
+  };
+}
+
+/**
+ * Loads the knowledge pieces (built by `corepack pnpm knowledge`) and their
+ * vectors (`corepack pnpm embed:knowledge`) on first use, then keeps them.
+ * Null while the pieces file is missing; without vectors it searches by
+ * keywords and names only.
+ */
+export function knowledgeLoader(chunksPath: string, vectorsPath: string, model: string, dimensions: number): () => KnowledgeBase | null {
+  let loaded: KnowledgeBase | undefined;
+  return () => {
+    if (loaded) return loaded;
+    if (!existsSync(chunksPath)) return null;
+    const chunks = JSON.parse(readFileSync(chunksPath, "utf8")) as KnowledgeChunk[];
+    let index: VectorIndex | null = null;
+    if (existsSync(vectorsPath)) {
+      const store = createVectorStore(vectorsPath, model, dimensions, "knowledge_embeddings");
+      try {
+        const found = indexFromStore(store, model, dimensions);
+        if (found.ids.length) index = found;
+      } finally {
+        store.close();
+      }
+    }
+    loaded = buildKnowledgeBase(chunks, index);
+    return loaded;
   };
 }
 
@@ -335,7 +406,7 @@ function pluginEmbedder(warn: (message: string) => void): Embedder {
 export default definePluginEntry({
   id: "idx-agent",
   name: "IDX Exchange Agent",
-  description: "Conversational property search and market statistics over California MLS data.",
+  description: "Conversational property search, market statistics and reference-document answers over California MLS data.",
   register(api) {
     // The build copies the vocabulary next to the bundle (dist/data/vocab.json).
     // Loaded once at startup; throws with the command to run if it is missing.
@@ -355,7 +426,7 @@ export default definePluginEntry({
     if (warning) api.logger.warn(warning);
     const db = createDb(pluginDbConfig());
     const embedder = pluginEmbedder((message) => api.logger.warn(message));
-    const deps: SemanticDeps = {
+    const deps: PluginDeps = {
       store: createSqliteStore(join(stateDir, "searches.sqlite")),
       db,
       counter: createDbCounter(db),
@@ -363,6 +434,8 @@ export default definePluginEntry({
       embedder,
       // Built by `corepack pnpm embed`; the vectors are loaded on the first search by description.
       vectors: vectorLoader(join(stateDir, "embeddings.sqlite"), embedder.model, embedder.dimensions),
+      // Built by `corepack pnpm knowledge` and `corepack pnpm embed:knowledge`; loaded on the first knowledge question.
+      knowledge: knowledgeLoader(join(stateDir, "knowledge", "chunks.json"), join(stateDir, "embeddings.sqlite"), embedder.model, embedder.dimensions),
     };
     // Needs channels.whatsapp.pluginHooks.messageReceived: true to receive
     // WhatsApp messages; without it, quotes are checked against the model's copy.
