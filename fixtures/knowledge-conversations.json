@@ -26,7 +26,7 @@
   {
     "id": "k-undefined",
     "turns": [
-      { "message": "What does L_Keyword5 mean?", "expect": { "knowledge": { "outcome": "ok", "undefinedFields": ["L_Keyword5"] }, "says": "no (document|definition)|not defined|(doesn't|don't|do not|does not) (define|cover|describe)" } }
+      { "message": "What does L_Keyword5 mean?", "expect": { "knowledge": { "outcome": "ok", "undefinedFields": ["L_Keyword5"] }, "says": "no (\\w+ )?(document|definition)|not defined|(doesn't|don't|do not|does not) (define|cover|describe)" } }
     ]
   },
   {

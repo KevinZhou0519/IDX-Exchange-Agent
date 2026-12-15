@@ -44,7 +44,9 @@ const ANSWER =
   "For a list of columns, give the count and the names as the pieces give them. A market summary is a dated snapshot: say its dates, " +
   "and for current numbers call market_report. Never calculate a number. " +
   'End with one line naming where it came from, e.g. "(Source: Real Estate Data Analyst Primer, §8 Days on Market)", built from each used piece\'s `cite`. ' +
-  "If the pieces don't answer the question, say the reference documents don't cover it.";
+  "These are the closest pieces the documents have: searching again with other words will not find more. " +
+  "If they don't explain what the user asked about, say the reference documents don't cover it, and stop: " +
+  "never answer from memory or general knowledge, even if you know the answer.";
 
 const NOT_FOUND =
   "Tell the user the reference documents (the Data Analyst Primer, the Trestle field definitions and the database schema) don't cover that. Do not answer from memory.";
