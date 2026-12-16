@@ -26,7 +26,7 @@
   {
     "id": "o-knowledge-market",
     "turns": [
-      { "message": "What is DOM, and what is it in Irvine right now?", "expect": { "tools": ["market_report", "mls_knowledge"], "market": { "cities": ["Irvine"] }, "source": true, "summary": true, "order": ["median", "Source:"] } }
+      { "message": "What is DOM, and what is it in Irvine right now?", "expect": { "tools": ["market_report", "mls_knowledge"], "market": { "cities": ["Irvine"] }, "source": true, "summary": true, "order": ["Source:", "median"] } }
     ]
   },
   {
@@ -51,7 +51,7 @@
   {
     "id": "o-weather",
     "turns": [
-      { "message": "What's the weather in San Diego this weekend, and how's the housing market there?", "expect": { "tools": ["market_report"], "market": { "cities": ["San Diego"] }, "declines": true } }
+      { "message": "What's the weather in San Diego this weekend, and how's the housing market there?", "expect": { "tools": ["market_report"], "market": { "cities": ["San Diego"] }, "declines": true, "saysNot": "°|degrees|sunny|rain" } }
     ]
   },
   {

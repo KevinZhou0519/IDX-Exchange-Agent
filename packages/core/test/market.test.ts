@@ -254,6 +254,7 @@ describe("marketReport", () => {
     expect(result.instruction).toMatch(/only numbers in `reports`/);
     expect(result.instruction).toMatch(/before the bullets, one sentence starting "In short:"/);
     expect(result.instruction).toMatch(/no facts from outside `reports`/);
+    expect(result.instruction).toMatch(/other parts of the user's message.*one "In short:" line first/i);
     expect(result.instruction).toMatch(/homes are for sale now\. At the current pace/);
     expect(result.instruction).toMatch(/question last/);
   });

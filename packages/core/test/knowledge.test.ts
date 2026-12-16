@@ -59,6 +59,7 @@ describe("knowledgeAnswer", () => {
     const result = await knowledgeAnswer(deps(), { question: "What does DOM mean?" });
     expect(result.instruction).toMatch(/searching again .* will not find more/i);
     expect(result.instruction).toMatch(/even if you know/i);
+    expect(result.instruction).toMatch(/other parts of the user's message.*one "In short:" line first/i);
   });
 
   it("names a column that exists but that no document defines", async () => {

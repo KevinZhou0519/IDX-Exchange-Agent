@@ -245,7 +245,8 @@ const ANSWER =
   "not financial advice. Here's what it shows.\" With 4 or more bullets (comparisons too), put before the bullets, one sentence " +
   "starting \"In short:\". Then short bullets in plain words (\"buyers paid about 98% of the asking price\", \"homes took about " +
   "24 days to sell\"). Supply: \"<activeListings> homes are for sale now. At the current pace of about <salesPerMonth> " +
-  "sales a month, it would take about <monthsOfSupply> months to sell them all.\" Any follow-up question last.";
+  "sales a month, it would take about <monthsOfSupply> months to sell them all.\" Any follow-up question last. " +
+  "If your reply also answers other parts of the user's message, give one \"In short:\" line first that covers every part, then the parts in the order the user asked.";
 
 const refuse = (outcome: "needs_city" | "needs_retry" | "too_many", instruction: string): MarketResult => ({
   outcome,
