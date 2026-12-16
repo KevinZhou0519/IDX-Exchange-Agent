@@ -267,14 +267,31 @@ export function windowOf(db: Db): Promise<{ first: string; last: string }> {
   return window;
 }
 
+/** Names the model sometimes uses for one city instead of `cities`. */
+const CITY_ALIASES = ["city", "location", "area", "query", "city_name"];
+
+/** A city written as a string or as {value: "…"} (the update_search style). */
+function cityText(value: unknown): string | null {
+  const text = typeof value === "string" ? value : (value as { value?: unknown } | null)?.value;
+  return typeof text === "string" && text.trim() ? text.trim() : null;
+}
+
 /**
- * City names from the tool call, or the saved search's cities when none are
- * named (including a call with no arguments); null when the input is malformed.
+ * City names from the tool call (`cities`, or one city under another name),
+ * or the saved search's cities when the call names none; null when the input
+ * is malformed or only has arguments we can't read.
  */
 function requestedPlaces(deps: SearchDeps, sessionKey: string, input: unknown): string[] | { values: string[] }[] | null {
   if (input !== undefined && input !== null && typeof input !== "object") return null;
-  const cities = (input as { cities?: unknown } | null | undefined)?.cities;
+  const args = (input ?? {}) as Record<string, unknown>;
+  const cities = args.cities;
   if (cities === undefined || cities === null || (Array.isArray(cities) && cities.length === 0)) {
+    for (const key of CITY_ALIASES) {
+      const city = cityText(args[key]);
+      if (city) return [city];
+    }
+    const others = Object.entries(args).filter(([key, value]) => key !== "cities" && value !== undefined && value !== null);
+    if (others.length) return null;
     return (deps.store.get(sessionKey)?.filters.cities ?? []).map((c) => ({ values: c.values }));
   }
   if (!Array.isArray(cities) || !cities.every((c) => typeof c === "string" && c.trim())) return null;

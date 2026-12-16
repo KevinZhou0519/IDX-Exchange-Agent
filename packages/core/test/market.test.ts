@@ -327,6 +327,33 @@ describe("marketReport", () => {
     expect(queries).toEqual([]);
   });
 
+  it("reads a city the model put under another name, without a saved search", async () => {
+    const { deps } = marketDeps();
+    const inputs = [{ city: "Irvine" }, { location: "Irvine" }, { area: "Irvine" }, { query: "Irvine" }, { city_name: "Irvine" }, { city: { evidence: "Irvine", value: "Irvine" } }];
+    for (const input of inputs) {
+      const result = await marketReport(deps, "chat", input);
+      expect(result.outcome).toBe("ok");
+      expect(result.reports.map((r) => r.city)).toEqual(["Irvine"]);
+    }
+  });
+
+  it("a city under another name wins over the saved search", async () => {
+    const { deps } = marketDeps();
+    deps.store.save("chat", savedIn("Pasadena"));
+    const result = await marketReport(deps, "chat", { city: "Irvine" });
+    expect(result.reports.map((r) => r.city)).toEqual(["Irvine"]);
+  });
+
+  it("unknown arguments ask for a retry with `cities`, not for the user's city", async () => {
+    const { deps, queries } = marketDeps();
+    deps.store.save("chat", savedIn("Pasadena"));
+    const result = await marketReport(deps, "chat", { foo: 1 });
+    expect(result).toMatchObject({ outcome: "needs_retry", reports: [] });
+    expect(result.instruction).toMatch(/\{"cities": \["Irvine"\]\}/);
+    expect(result.instruction).not.toMatch(/Ask the user/);
+    expect(queries).toEqual([]);
+  });
+
   it("malformed cities ask for a retry before any query", async () => {
     const { deps, queries } = marketDeps();
     for (const input of [{ cities: "Irvine" }, { cities: [7] }, { cities: [" "] }, "Irvine", 7]) {
