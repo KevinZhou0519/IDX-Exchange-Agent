@@ -39,7 +39,7 @@ import {
 import { ungrounded } from "./lib/grounded.ts";
 import { matchesSubset } from "./lib/match-subset.ts";
 import { callLimit, missingTools, outOfOrder } from "./lib/mixed.ts";
-import { cardsInText, fillPlaceholders, type SeenCard } from "./lib/placeholders.ts";
+import { cardsSeen, fillPlaceholders, type SeenCard } from "./lib/placeholders.ts";
 import { replyText } from "./lib/reply-text.ts";
 import { whyQuoteProblems } from "./lib/why-quotes.ts";
 
@@ -264,14 +264,9 @@ async function checkRecommend(calls: Call[]): Promise<string[]> {
   return problems;
 }
 
-/** The cards of the latest tool call that showed some, for {{cardN.…}} placeholders. */
-function lastCards(calls: Call[]): SeenCard[] {
-  for (const call of [...calls].reverse()) {
-    const text = (call.details as { text?: unknown } | null)?.text;
-    const cards = typeof text === "string" ? cardsInText(text) : [];
-    if (cards.length) return cards;
-  }
-  return [];
+/** Every card the chat has shown so far, for {{cardN.…}} placeholders. */
+function shownCards(calls: Call[]): SeenCard[] {
+  return cardsSeen(calls.map((call) => (call.details as { text?: unknown } | null)?.text).filter((text): text is string => typeof text === "string"));
 }
 
 const results = [];
@@ -285,7 +280,17 @@ for (const conversation of conversations) {
   const turns = [];
   const messages: string[] = [];
   for (const [index, scripted] of conversation.turns.entries()) {
-    const turn = { ...scripted, message: fillPlaceholders(scripted.message, lastCards(readCalls(logPath))) };
+    let message: string;
+    try {
+      message = fillPlaceholders(scripted.message, shownCards(readCalls(logPath)));
+    } catch (error) {
+      // An earlier turn didn't show the card this turn names: a failed turn, not a crashed run.
+      turnCount++;
+      turns.push({ message: scripted.message, tools: [], problems: [(error as Error).message], reply: "", seconds: 0 });
+      console.log(`FAIL ${conversation.id} #${index + 1} "${scripted.message}" → not sent | ${(error as Error).message}`);
+      continue;
+    }
+    const turn = { ...scripted, message };
     messages.push(turn.message);
     const before = readCalls(logPath).length;
     const started = Date.now();
