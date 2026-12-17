@@ -210,6 +210,8 @@ describe("semanticSearch", () => {
     const result = await semanticSearch(deps, "chat", ask("craftsman", [{ value: "Atlantis", evidence: "Atlantis" }]));
     expect(result.outcome).toBe("needs_retry");
     expect(result.update?.issues.length).toBeGreaterThan(0);
+    expect(result.instruction).toMatch(/^Call mls_semantic_search again with attempt 2/);
+    expect(result.instruction).not.toMatch(/need the user/);
     expect(embedded).toEqual([]);
   });
 

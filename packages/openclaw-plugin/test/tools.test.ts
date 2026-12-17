@@ -81,6 +81,8 @@ describe("real inbound message", () => {
       maxPrice: { value: 2_000_000, evidence: "under $2M" },
     });
     expect(details(result).outcome).toBe("needs_retry");
+    expect(details(result).instruction).toMatch(/^Call update_search again with attempt 2/);
+    expect(details(result).instruction).toMatch(/`text` is the user's whole latest message, word for word/);
   });
 
   it("records inbound messages from the message_received hook by session", () => {
@@ -106,13 +108,11 @@ describe("per-result instruction", () => {
     );
   });
 
-  it("has no instruction when the outcome needs a retry or a question about the input", async () => {
-    const result = await createTools(fakeDeps(3), "chat-a").update_search.execute("t1", {
-      text: "homes in Gotham",
-      attempt: 1,
-      cities: [{ value: "Gotham", evidence: "Gotham" }],
-    });
-    expect(details(result).instruction).toBeUndefined();
+  it("tells the model how to retry, and leaves a question about the input to the issues", async () => {
+    const call = (attempt: number) =>
+      createTools(fakeDeps(3), "chat-a").update_search.execute("t1", { text: "homes in Gotham", attempt, cities: [{ value: "Gotham", evidence: "Gotham" }] });
+    expect(details(await call(1))).toMatchObject({ outcome: "needs_retry", instruction: expect.stringMatching(/^Call update_search again with attempt 2/) });
+    expect(details(await call(2))).toMatchObject({ outcome: "ambiguous", instruction: undefined });
   });
 });
 

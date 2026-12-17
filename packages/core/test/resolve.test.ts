@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Value } from "typebox/value";
-import { ExtractionSchema, resolveExtraction, type Extraction } from "../src/index.ts";
+import { ExtractionSchema, resolveExtraction, retryInstruction, type Extraction } from "../src/index.ts";
 import { fixtureVocab } from "./fixtures/vocab.ts";
 
 const handbook: Extraction = {
@@ -67,6 +67,17 @@ describe("resolveExtraction", () => {
     it("never blocks the second attempt", () => {
       expect(missed("3 bed condos in Irvine under $1.2M", {}, 2).outcome).toBe("ok");
     });
+  });
+
+  it("writes a retry instruction that names the tool, attempt 2, every problem and what `text` must be", () => {
+    const result = resolveExtraction({ text: "craftsman in Pasadena", attempt: 1, cities: [{ value: "Pasadena", evidence: "Pasadena" }] }, fixtureVocab);
+    const issues = [{ field: "cities", kind: "evidence_mismatch" as const, input: "Pasadena", message: "cities: quote is not in the message." }];
+    const instruction = retryInstruction("mls_semantic_search", issues);
+    expect(instruction).toMatch(/^Call mls_semantic_search again with attempt 2/);
+    expect(instruction).toContain("cities: quote is not in the message.");
+    expect(instruction).toMatch(/`text` is the user's whole latest message, word for word/);
+    expect(instruction).toMatch(/every `evidence` is copied from it/);
+    expect(result).toBeDefined();
   });
 
   it("stops retrying after the second attempt", () => {

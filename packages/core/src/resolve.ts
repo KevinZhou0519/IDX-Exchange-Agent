@@ -120,6 +120,19 @@ function evidenceIssue(field: string, input: string, evidence: string, reason: s
   };
 }
 
+/**
+ * What to send on a retry. The model may call a tool without reading its
+ * field descriptions (Code Mode with a small catalog), so the result itself
+ * says what `text` and `evidence` must be.
+ */
+export function retryInstruction(tool: string, issues: Issue[]): string {
+  const problems = issues.map((issue) => issue.message).join(" ");
+  return (
+    `Call ${tool} again with attempt 2, fixing: ${problems} ` +
+    "`text` is the user's whole latest message, word for word, and every `evidence` is copied from it."
+  );
+}
+
 export function decideOutcome(issues: Issue[], attempt: number): Outcome {
   // Rentals and ties need the user, not another extraction.
   if (issues.some((issue) => issue.kind === "ambiguous" || issue.kind === "rental")) return "ambiguous";

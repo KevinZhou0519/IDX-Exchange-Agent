@@ -6,6 +6,7 @@ import { checkedEmbed, type Embedder } from "./embedder.ts";
 import { stripContacts } from "./embedding-text.ts";
 import type { Outcome, ResolvedFilters } from "./filters.ts";
 import { fuseRankings, rankByVector, type VectorIndex } from "./rank.ts";
+import { retryInstruction } from "./resolve.ts";
 import { saveUpdate, type SearchDeps, type UpdateResult } from "./search.ts";
 import { similarRemarks } from "./relevance.ts";
 import { candidateIds, keywordRanking, listingsByIds } from "./sql.ts";
@@ -139,7 +140,10 @@ async function search(deps: SemanticDeps, sessionKey: string, input: Extraction,
       outcome: update.outcome,
       update,
       summary: update.summary,
-      instruction: "The filters need the user first: handle `update` exactly as an update_search result with this outcome.",
+      instruction:
+        update.outcome === "needs_retry"
+          ? retryInstruction("mls_semantic_search", update.issues)
+          : "The filters need the user first: handle `update` exactly as an update_search result with this outcome.",
     };
   }
   const { saved, summary } = update;

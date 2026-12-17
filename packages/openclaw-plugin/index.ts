@@ -24,6 +24,7 @@ import {
   loadVocabulary,
   marketReport,
   recommend,
+  retryInstruction,
   semanticSearch,
   showListings,
   showSoldComps,
@@ -216,7 +217,9 @@ export function createTools(deps: PluginDeps, sessionKey: string | undefined, me
           const wishes = "saved" in result && result.saved?.wishes && !params.reset ? result.saved.wishes : undefined;
           const instruction = wishes
             ? `This chat's search is by description ("${wishes}"). The change is saved; now call mls_semantic_search with the same fields you just sent, so the homes stay ranked by that description. Do not show or ask about anything from this result.`
-            : nextInstruction(result.next);
+            : result.outcome === "needs_retry"
+              ? retryInstruction("update_search", result.issues)
+              : nextInstruction(result.next);
           const decline = declineFirst(messages?.latest(key), params, instruction);
           const details = { ...result, ...(wishes ? { next: undefined, text: undefined } : {}), instruction, ...decline };
           logForEval("update_search", key, params, details);
