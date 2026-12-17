@@ -60,6 +60,18 @@ describe("resolveExtraction", () => {
       expect(missed("homes in Irvine near an open house this weekend").issues).toEqual([]);
     });
 
+    it("asks for a pool the user said they want, with the field's shape", () => {
+      const pool = missed("homes in Irvine with a pool").issues.find((i) => i.field === "pool");
+      expect(pool?.message).toMatch(/"with a pool".*pool: \{"value":true,"priority":"must","evidence":"with a pool"\}/);
+      expect(missed("pool homes in Irvine").issues.map((i) => i.field)).toEqual(["pool"]);
+    });
+
+    it("is quiet about a pool the user doesn't want or the call already has", () => {
+      expect(missed("homes in Irvine without a pool").issues).toEqual([]);
+      expect(missed("homes in Irvine with no pool").issues).toEqual([]);
+      expect(missed("homes in Irvine with a pool", { pool: { value: true, priority: "must", evidence: "with a pool" } }).issues).toEqual([]);
+    });
+
     it("does not read an HOA limit already quoted for maxHoa as a top price", () => {
       expect(missed("HOA under $500/month in Irvine", { maxHoa: { value: 500, evidence: "HOA under $500/month" } }).issues).toEqual([]);
     });

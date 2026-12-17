@@ -167,6 +167,7 @@ describe("semanticSearch", () => {
     const { deps } = await setup();
     const result = await semanticSearch(deps, "chat", ask());
     expect(result.instruction).toMatch(/already describes.*call mls_semantic_search again.*`wishes`/i);
+    expect(result.instruction).toMatch(/same `attempt`/);
   });
 
   it("declines a sensitive wish before saving, querying or embedding anything", async () => {

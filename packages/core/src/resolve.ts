@@ -34,10 +34,17 @@ const RETRYABLE = new Set(["not_found", "evidence_mismatch", "implausible", "inv
  * one out of its first call ("3 bed condos" sent with no bedrooms or type),
  * and the search then asks the user for what they already said.
  */
-const NAMED_FILTERS: { field: "minBeds" | "types" | "maxPrice"; also?: "excludeTypes"; words: RegExp }[] = [
+const NAMED_FILTERS: { field: "minBeds" | "types" | "maxPrice" | "pool"; also?: "excludeTypes"; words: RegExp; shape?: (said: string) => string }[] = [
   { field: "minBeds", words: /\b(?:\d+|one|two|three|four|five|six)\s*\+?\s*-?\s*(?:bed|beds|bedroom|bedrooms|bd|br)\b/i },
   { field: "types", also: "excludeTypes", words: /\b(?:condos?|condominiums?|townhomes?|townhouses?|single[- ]family|(?<!open )houses?)\b/i },
   { field: "maxPrice", words: /\b(?:under|below|less than|up to|no more than|max(?:imum)?)\s+\$?\d[\d,.]*\s*(?:k|m|mil|million)?\b/i },
+  // "without a pool" and "with no pool" don't match: \bwith\s needs a space, then "a pool" or "pool".
+  {
+    field: "pool",
+    words: /\b(?:with|has|have|having)\s+(?:a\s+)?(?:private\s+|own\s+)?pool\b|\bpool\s+homes?\b/i,
+    // In Code Mode the model may not have read the schema, so the shape is spelled out.
+    shape: (said) => ` (pool: ${JSON.stringify({ value: true, priority: "must", evidence: said })})`,
+  },
 ];
 
 /** Every phrase the call quotes as evidence, lower-cased: words already claimed by some field. */
@@ -53,7 +60,7 @@ function quoted(input: Extraction): string[] {
 function missedFilters(input: Extraction): Issue[] {
   if (input.attempt !== 1) return [];
   const claimed = quoted(input);
-  return NAMED_FILTERS.flatMap(({ field, also, words }) => {
+  return NAMED_FILTERS.flatMap(({ field, also, words, shape }) => {
     const said = words.exec(input.text)?.[0];
     const given =
       input[field] !== undefined ||
@@ -61,7 +68,7 @@ function missedFilters(input: Extraction): Issue[] {
       input.remove?.includes(field) ||
       (said !== undefined && claimed.some((evidence) => evidence.includes(said.toLowerCase())));
     return said && !given
-      ? [{ field, kind: "missed_filter" as const, input: said, message: `The message says "${said}" but the call has no ${field}; call again (attempt 2) with every filter the message gives.` }]
+      ? [{ field, kind: "missed_filter" as const, input: said, message: `The message says "${said}" but the call has no ${field}${shape ? shape(said) : ""}; call again (attempt 2) with every filter the message gives.` }]
       : [];
   });
 }
