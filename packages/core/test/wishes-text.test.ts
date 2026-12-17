@@ -44,6 +44,9 @@ describe("sensitiveRequest", () => {
     ["near a church", "religion"],
     ["Christian community", "religion"],
     ["no section 8", "income_source"],
+    ["Which parts of Pasadena have the fewest families with kids?", "who_lives"],
+    ["lots of young families", "who_lives"],
+    ["not many children around", "who_lives"],
   ])("%s → %s", (text, topic) => {
     expect(sensitiveRequest(text)).toBe(topic);
   });
@@ -63,6 +66,8 @@ describe("sensitiveRequest", () => {
     "Spanish revival with character",
     "gated, secure community",
     "diverse dining nearby",
+    "more bedrooms for the kids",
+    "room for my family of four",
   ])("no hit: %s", (text) => {
     expect(sensitiveRequest(text)).toBeNull();
   });

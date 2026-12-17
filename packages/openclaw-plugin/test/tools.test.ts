@@ -116,6 +116,23 @@ describe("per-result instruction", () => {
   });
 });
 
+describe("market_report backstop for Fair Housing", () => {
+  it("has the model decline a question about who lives in an area, using the chat's real message", async () => {
+    const messages = createMessageLog();
+    messages.record("chat-a", "Which parts of Pasadena have the fewest families with kids?");
+    const result = await createTools(fakeDeps(3), "chat-a", messages).market_report.execute("t1", { cities: ["Pasadena"] });
+    expect(details(result).declinedPart).toBe("who_lives");
+    expect(details(result).instruction).toMatch(/^First decline that part in one sentence/);
+  });
+
+  it("leaves a plain market question alone", async () => {
+    const messages = createMessageLog();
+    messages.record("chat-a", "How is the Pasadena market doing?");
+    const result = await createTools(fakeDeps(3), "chat-a", messages).market_report.execute("t1", { cities: ["Pasadena"] });
+    expect(details(result).declinedPart).toBeUndefined();
+  });
+});
+
 describe("sensitive parts of a filter search", () => {
   it("searches on the rest and tells the model to decline the sensitive part first", async () => {
     const result = await createTools(fakeDeps(30), "chat-a").update_search.execute("t1", {

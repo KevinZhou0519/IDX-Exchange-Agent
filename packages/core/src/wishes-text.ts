@@ -34,6 +34,7 @@ const TOPICS: [SensitiveTopic, RegExp[]][] = [
     /\bkid[- ]friendly\b/i,
     /\b(?:great|good|perfect|ideal|best) for (?:young )?(?:families|kids|children)\b/i,
     /\b(?:no|without) (?:kids|children)\b/i,
+    /\b(?:fewest|fewer|most|more|lots of|a lot of|many|few|least|full of|mostly)\s+(?:young\s+)?(?:families|kids|children)\b/i,
     /\bwhat kind of (?:people|neighbou?rs)\b/i,
     /\bwho lives\b/i,
     /\b(?:demographics?|ethnic|ethnicity)\b/i,

@@ -46,6 +46,7 @@ const UPDATE_DESCRIPTION = [
   "Update this chat's saved home search with what the user's latest message adds or changes, then get the next step.",
   "Send only fields this message mentions; earlier filters are kept. Use `remove` for filters the user drops and `reset: true` to start a new search.",
   "For every value, set `evidence` to the exact words from the message, and pass the whole message as `text`.",
+  "For a style, feel or features the filters can't express (\"beach cottage close to the sand\", \"craftsman with original woodwork\"), use mls_semantic_search instead.",
   "The result has `outcome` (ok, needs_confirmation, needs_retry, ambiguous) and, when ok or needs_confirmation, `next`: show (send `text`), ask (one question using `options`), or relax (offer `suggestions`).",
 ].join(" ");
 
@@ -274,7 +275,10 @@ export function createTools(deps: PluginDeps, sessionKey: string | undefined, me
       async execute(_toolCallId: string, params: { cities?: string[] }) {
         return guarded(sessionKey, async (key) => {
           // Code Mode does not enforce the schema; marketReport checks the input itself.
-          const result = await marketReport(deps, key, params);
+          const report = await marketReport(deps, key, params);
+          // Fair Housing backstop: a question about who lives where can reach this tool too.
+          const decline = declineFirst(messages?.latest(key), params, "instruction" in report ? report.instruction : undefined);
+          const result = { ...report, ...decline };
           logForEval("market_report", key, params, result);
           return textResult(JSON.stringify(result), result);
         });

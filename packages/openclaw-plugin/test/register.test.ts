@@ -21,6 +21,12 @@ describe("plugin manifest and skills", () => {
     expect(manifest.contracts.tools).toEqual(Object.keys(createTools(fakeDeps(1), "chat")));
   });
 
+  it("update_search sends style, feel and features the filters can't express to mls_semantic_search", async () => {
+    const { createTools } = await import("../index.ts");
+    const { fakeDeps } = await import("./fake-deps.ts");
+    expect(createTools(fakeDeps(1), "chat").update_search.description).toMatch(/style, feel or features.*mls_semantic_search/);
+  });
+
   it("market questions and sold homes like this search are kept apart in every description", async () => {
     const { createTools } = await import("../index.ts");
     const { fakeDeps } = await import("./fake-deps.ts");
