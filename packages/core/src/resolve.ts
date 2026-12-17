@@ -27,7 +27,44 @@ const NUMERIC_FIELDS: Record<NumericField, { kind: "amount" | "count"; range: ke
   maxHoa: { kind: "amount", range: "hoa" },
 };
 
-const RETRYABLE = new Set(["not_found", "evidence_mismatch", "implausible", "invalid_field"]);
+const RETRYABLE = new Set(["not_found", "evidence_mismatch", "implausible", "invalid_field", "missed_filter"]);
+
+/**
+ * Words in the user's message that name a filter. The model sometimes leaves
+ * one out of its first call ("3 bed condos" sent with no bedrooms or type),
+ * and the search then asks the user for what they already said.
+ */
+const NAMED_FILTERS: { field: "minBeds" | "types" | "maxPrice"; also?: "excludeTypes"; words: RegExp }[] = [
+  { field: "minBeds", words: /\b(?:\d+|one|two|three|four|five|six)\s*\+?\s*-?\s*(?:bed|beds|bedroom|bedrooms|bd|br)\b/i },
+  { field: "types", also: "excludeTypes", words: /\b(?:condos?|condominiums?|townhomes?|townhouses?|single[- ]family|(?<!open )houses?)\b/i },
+  { field: "maxPrice", words: /\b(?:under|below|less than|up to|no more than|max(?:imum)?)\s+\$?\d[\d,.]*\s*(?:k|m|mil|million)?\b/i },
+];
+
+/** Every phrase the call quotes as evidence, lower-cased: words already claimed by some field. */
+function quoted(input: Extraction): string[] {
+  return (Object.values(input) as unknown[])
+    .flatMap((value) => (Array.isArray(value) ? (value as unknown[]) : [value]))
+    .map((item) => (item as { evidence?: unknown } | null)?.evidence)
+    .filter((evidence): evidence is string => typeof evidence === "string")
+    .map((evidence) => evidence.toLowerCase());
+}
+
+/** On a clean first attempt, a filter the message names but the call left out. */
+function missedFilters(input: Extraction): Issue[] {
+  if (input.attempt !== 1) return [];
+  const claimed = quoted(input);
+  return NAMED_FILTERS.flatMap(({ field, also, words }) => {
+    const said = words.exec(input.text)?.[0];
+    const given =
+      input[field] !== undefined ||
+      (also !== undefined && input[also] !== undefined) ||
+      input.remove?.includes(field) ||
+      (said !== undefined && claimed.some((evidence) => evidence.includes(said.toLowerCase())));
+    return said && !given
+      ? [{ field, kind: "missed_filter" as const, input: said, message: `The message says "${said}" but the call has no ${field}; call again (attempt 2) with every filter the message gives.` }]
+      : [];
+  });
+}
 
 /** A monthly amount ("$3,000/month", "per month") is rent, not a sale price. */
 const MONTHLY = /(\/\s*mo(nth)?\b|\bper\s+mo(nth)?\b|\ba\s+month\b|\bmonthly\b)/i;
@@ -245,5 +282,7 @@ export function resolveExtraction(input: Extraction, vocab: Vocabulary): Resolve
     filters.wishes = input.wishes.trim();
   }
 
+  // Only a call with nothing else wrong: any other issue sends the model or the user back anyway.
+  if (issues.length === 0) issues.push(...missedFilters(input));
   return { outcome: decideOutcome(issues, attempt), attempt, filters, issues, summary: summarize(filters) };
 }

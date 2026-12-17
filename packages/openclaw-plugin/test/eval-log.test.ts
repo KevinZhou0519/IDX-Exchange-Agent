@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createTools } from "../index.ts";
 import { fakeDeps } from "./fake-deps.ts";
 
-const message = { text: "condo in Irvine", attempt: 1, cities: [{ value: "Irvine", evidence: "Irvine" }] };
+const message = { text: "homes in Irvine", attempt: 1, cities: [{ value: "Irvine", evidence: "Irvine" }] };
 
 afterEach(() => {
   delete process.env.IDX_EVAL_LOG;
@@ -21,7 +21,7 @@ describe("evaluation logging", () => {
 
     const lines = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatchObject({ tool: "update_search", sessionKey: "chat-a", params: { text: "condo in Irvine" }, details: { outcome: "ok" } });
+    expect(lines[0]).toMatchObject({ tool: "update_search", sessionKey: "chat-a", params: { text: "homes in Irvine" }, details: { outcome: "ok" } });
     expect(lines[1]).toMatchObject({ tool: "show_listings", params: { page: 1 }, details: { total: 3, text: expect.stringContaining("Showing") } });
   });
 

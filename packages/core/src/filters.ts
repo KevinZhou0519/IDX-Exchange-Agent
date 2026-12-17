@@ -138,7 +138,8 @@ export type IssueKind =
   | "low_listings"
   | "auto_corrected"
   | "rental"
-  | "invalid_field";
+  | "invalid_field"
+  | "missed_filter";
 
 export type Issue = {
   field: string;

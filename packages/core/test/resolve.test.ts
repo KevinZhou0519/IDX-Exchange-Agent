@@ -35,6 +35,40 @@ describe("resolveExtraction", () => {
     expect(result.issues).toEqual([expect.objectContaining({ kind: "auto_corrected", input: "irivine" })]);
   });
 
+  describe("filters the user's words name but the call left out", () => {
+    const city = { cities: [{ value: "Irvine", evidence: "Irvine" }] };
+    const missed = (text: string, extra: Partial<Extraction> = {}, attempt = 1) =>
+      resolveExtraction({ text, attempt, ...city, ...extra }, fixtureVocab);
+
+    it("asks for a retry naming bedrooms, the home type and the top price", () => {
+      const result = missed("3 bed condos in Irvine under $1.2M");
+      expect(result.outcome).toBe("needs_retry");
+      expect(result.issues.filter((i) => i.kind === "missed_filter").map((i) => i.field).sort()).toEqual(["maxPrice", "minBeds", "types"]);
+      expect(result.issues.find((i) => i.field === "minBeds")?.message).toMatch(/"3 bed"/);
+    });
+
+    it("reads houses, townhomes and spelled-out bedrooms", () => {
+      expect(missed("Houses in Irvine with a pool").issues.map((i) => i.field)).toContain("types");
+      expect(missed("townhomes in Irvine").issues.map((i) => i.field)).toContain("types");
+      expect(missed("three bedroom homes in Irvine").issues.map((i) => i.field)).toEqual(["minBeds"]);
+    });
+
+    it("is quiet when the call has the filter, the user removes it, or the words are not a filter", () => {
+      expect(missed("3 bed condos in Irvine", { minBeds: { value: 3, evidence: "3 bed" }, types: [{ value: "Condominium", evidence: "condos" }] }).outcome).toBe("ok");
+      expect(missed("no condos in Irvine", { excludeTypes: [{ value: "Condominium", evidence: "condos" }] }).issues).toEqual([]);
+      expect(missed("forget the 3 bedrooms, Irvine", { remove: ["minBeds"] }).issues).toEqual([]);
+      expect(missed("homes in Irvine near an open house this weekend").issues).toEqual([]);
+    });
+
+    it("does not read an HOA limit already quoted for maxHoa as a top price", () => {
+      expect(missed("HOA under $500/month in Irvine", { maxHoa: { value: 500, evidence: "HOA under $500/month" } }).issues).toEqual([]);
+    });
+
+    it("never blocks the second attempt", () => {
+      expect(missed("3 bed condos in Irvine under $1.2M", {}, 2).outcome).toBe("ok");
+    });
+  });
+
   it("stops retrying after the second attempt", () => {
     const unknown: Extraction = { text: "homes in Gotham", attempt: 1, cities: [{ value: "Gotham", evidence: "Gotham" }] };
     expect(resolveExtraction(unknown, fixtureVocab).outcome).toBe("needs_retry");
@@ -86,7 +120,7 @@ describe("resolveExtraction review fixes", () => {
 
   it("does not treat a monthly HOA fee as a rental", () => {
     const result = resolveExtraction(
-      { ...base, text: "condo in Irvine, HOA under $500/month", cities: [{ value: "Irvine", evidence: "Irvine" }], maxHoa: { value: 500, evidence: "HOA under $500/month" } },
+      { ...base, text: "condo in Irvine, HOA under $500/month", cities: [{ value: "Irvine", evidence: "Irvine" }], types: [{ value: "Condominium", evidence: "condo" }], maxHoa: { value: 500, evidence: "HOA under $500/month" } },
       fixtureVocab,
     );
     expect(result.outcome).toBe("ok");
