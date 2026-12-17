@@ -204,7 +204,7 @@ export function sessionScopeWarning(config: { session?: { dmScope?: string } }):
 }
 
 /**
- * Counts update_search and mls_semantic_search attempts for each chat. In Code
+ * Counts update_search and mls_semantic_search attempts for one run's tools. In Code
  * Mode the model often calls without reading the schema and keeps counting
  * across calls (attempt 3 on a new message, which the schema rejects), so the
  * plugin decides: 2 right after a needs_retry for the same latest message,
@@ -239,7 +239,9 @@ export function createTools(deps: PluginDeps, sessionKey: string | undefined, me
           retries.record(key, result.outcome);
           // A refinement of a search by description ("only under $1.5M") must keep ranking by the
           // description; the model sometimes sends it here instead of to mls_semantic_search.
-          const wishes = "saved" in result && result.saved?.wishes && !params.reset ? result.saved.wishes : undefined;
+          // A call that needs a retry gets the retry first, or the filter it left out is lost.
+          const wishes =
+            result.outcome !== "needs_retry" && "saved" in result && result.saved?.wishes && !params.reset ? result.saved.wishes : undefined;
           const instruction = wishes
             ? `This chat's search is by description ("${wishes}"). The change is saved; now call mls_semantic_search with the same fields you just sent, so the homes stay ranked by that description. Do not show or ask about anything from this result.`
             : result.outcome === "needs_retry"
@@ -473,10 +475,11 @@ export default definePluginEntry({
     // Needs channels.whatsapp.pluginHooks.messageReceived: true to receive
     // WhatsApp messages; without it, quotes are checked against the model's copy.
     const messages = createMessageLog();
-    const retries = createRetryLog(messages);
     api.on("message_received", (event, ctx) => recordInbound(messages, event, ctx));
+    // OpenClaw builds the tools for each run, so each run's tools keep their own attempt count:
+    // a retry the model never sent can't carry into the user's next message.
     for (const name of TOOL_NAMES) {
-      api.registerTool((ctx) => createTools(deps, ctx.sessionKey, messages, retries)[name], { name });
+      api.registerTool((ctx) => createTools(deps, ctx.sessionKey, messages)[name], { name });
     }
   },
 });

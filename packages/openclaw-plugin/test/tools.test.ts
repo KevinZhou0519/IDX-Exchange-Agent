@@ -25,6 +25,14 @@ describe("conversational search tools", () => {
     expect(content.text).toBeUndefined();
   });
 
+  it("on a search by description, a call that needs a retry gets the retry, not the redirect", async () => {
+    const tools = createTools(fakeDeps(30), "chat-a");
+    await tools.update_search.execute("t1", { ...irvineMessage, wishes: "bright modern townhome" });
+    const result = await tools.update_search.execute("t2", { text: "only 3 bed ones under $1.5M", attempt: 1, maxPrice: { value: 1_500_000, evidence: "under $1.5M" } });
+    expect(details(result).outcome).toBe("needs_retry");
+    expect(details(result).instruction).toMatch(/^Call update_search again with attempt 2/);
+  });
+
   it("update_search with reset starts a filter search even after a search by description", async () => {
     const tools = createTools(fakeDeps(3), "chat-a");
     await tools.update_search.execute("t1", { ...irvineMessage, wishes: "bright modern townhome" });
@@ -139,6 +147,12 @@ describe("the plugin counts attempts itself", () => {
     await tools.update_search.execute("t1", gotham(1));
     messages.record("chat-a", "homes in Gotham please");
     expect(details(await tools.update_search.execute("t2", { ...gotham(2), text: "homes in Gotham please" })).outcome).toBe("needs_retry");
+  });
+
+  it("each run's tools count on their own, so a retry the model never sent doesn't carry into the next message", async () => {
+    await createTools(fakeDeps(3), "chat-a").update_search.execute("t1", gotham(1));
+    const nextRun = createTools(fakeDeps(3), "chat-a");
+    expect(details(await nextRun.update_search.execute("t2", gotham(1))).outcome).toBe("needs_retry");
   });
 
   it("counts mls_semantic_search calls the same way", async () => {

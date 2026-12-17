@@ -76,6 +76,41 @@ describe("resolveExtraction", () => {
       expect(missed("HOA under $500/month in Irvine", { maxHoa: { value: 500, evidence: "HOA under $500/month" } }).issues).toEqual([]);
     });
 
+    it.each([
+      "Homes in Irvine, and what's the difference between a condo and a townhouse?",
+      "Homes in Irvine, and what's the median price of 3 bedroom condos there?",
+      "Show me homes in Irvine and tell me how fast houses under $1M sell there",
+      "homes in Irvine less than 5 miles from the beach",
+      "homes in Irvine under 10 minutes from UCI",
+      "homes in Irvine under 2000 sq ft",
+      "homes in Irvine, max 2 stories",
+      "homes in Irvine with up to 3 baths",
+      "homes in Irvine less than 30 days on market",
+      "homes in Irvine with a guest house",
+      "homes in Irvine close to my parents' house",
+      "homes in Irvine with a pool table",
+      "condo complex with a pool in Irvine",
+    ])("no missed filter: %s", (text) => {
+      const extra: Partial<Extraction> = text.startsWith("condo complex") ? { types: [{ value: "Condominium", evidence: "condo" }] } : {};
+      expect(missed(text, extra).issues).toEqual([]);
+    });
+
+    it("does not read a monthly HOA limit as a top price when maxHoa quotes only the amount", () => {
+      expect(missed("homes in Irvine with HOA under $400", { maxHoa: { value: 400, evidence: "$400" } }).issues).toEqual([]);
+    });
+
+    it("counts words already in `wishes` as claimed", () => {
+      expect(missed("homes in Irvine with a pool", { wishes: "with a pool" }).issues).toEqual([]);
+    });
+
+    it("still reads a search after a question part, and a price with k or M", () => {
+      expect(missed("What 3 bed condos are there in Irvine under 1.2M?").issues.map((i) => i.field).sort()).toEqual(["maxPrice", "minBeds", "types"]);
+    });
+
+    it("lets the model resend the call when the words aren't a filter", () => {
+      expect(missed("condos in Irvine").issues[0].message).toMatch(/if the user wants that as a filter, add it; if not, send the same call/);
+    });
+
     it("never blocks the second attempt", () => {
       expect(missed("3 bed condos in Irvine under $1.2M", {}, 2).outcome).toBe("ok");
     });

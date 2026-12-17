@@ -20,6 +20,8 @@ export type SensitiveTopic = "who_lives" | "safety" | "religion" | "income_sourc
 
 const PEOPLE = String.raw`(?:neighbou?rhoods?|areas?|communit(?:y|ies)|people|famil(?:y|ies)|residents|neighbou?rs|population|part of town)`;
 
+const FAMILY_AMOUNT = String.raw`\b(?:fewest|fewer|most|more|lots of|a lot of|many|few|least|full of|mostly)\s+(?:young\s+)?(?:families|kids|children)\b`;
+
 // Checked in this order; the first topic that matches wins. Words that are also
 // colours, streets or city names (white, black, Temple City, Indian Wells,
 // Church St) only count next to people or area words, or after "near".
@@ -34,7 +36,10 @@ const TOPICS: [SensitiveTopic, RegExp[]][] = [
     /\bkid[- ]friendly\b/i,
     /\b(?:great|good|perfect|ideal|best) for (?:young )?(?:families|kids|children)\b/i,
     /\b(?:no|without) (?:kids|children)\b/i,
-    /\b(?:fewest|fewer|most|more|lots of|a lot of|many|few|least|full of|mostly)\s+(?:young\s+)?(?:families|kids|children)\b/i,
+    // How many families or children live somewhere, asked about a place, not the buyer's own
+    // family ("we have many kids so we need 5 bedrooms").
+    new RegExp(String.raw`\b(?:which|where|what)\b[^?.!]{0,40}?${FAMILY_AMOUNT}`, "i"),
+    new RegExp(String.raw`\b(?:neighbou?rhoods?|areas?|parts?|streets?|communit(?:y|ies)|places?|blocks?)\b[^?.!]{0,30}?${FAMILY_AMOUNT}`, "i"),
     /\bwhat kind of (?:people|neighbou?rs)\b/i,
     /\bwho lives\b/i,
     /\b(?:demographics?|ethnic|ethnicity)\b/i,
