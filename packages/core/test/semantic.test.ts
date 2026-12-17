@@ -109,7 +109,7 @@ describe("semanticSearch", () => {
     expect(ids).not.toContain("L7"); // near-copy of L1
     expect(ids).not.toContain("L4"); // Irvine, outside the filter
     expect(ids.length).toBeLessThanOrEqual(5);
-    expect(result.text).toMatch(/^1\. L1 Example Ave/);
+    expect(result.text).toMatch(/^\*\*1\. L1 Example Ave/);
     expect(result.instruction).toMatch(/Why it matched/);
     // Matches are nearest, not proof: the model must say so when the remarks don't show the wish.
     expect(result.instruction).toMatch(/none of them shows? it/i);

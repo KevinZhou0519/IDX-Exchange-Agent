@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCard, formatComps, formatPage, summarizeComps, type ListingRow, type SoldRow } from "../src/index.ts";
+import { CARD_INDENT, REMARKS_CHARS, formatCard, formatComps, formatPage, summarizeComps, type ListingRow, type SoldRow } from "../src/index.ts";
 
 const listing: ListingRow = {
   L_ListingID: "L100",
@@ -22,40 +22,84 @@ const listing: ListingRow = {
 };
 
 describe("formatCard", () => {
-  it("formats the detailed card", () => {
+  const pad = CARD_INDENT;
+
+  it("formats the labeled card: bold number and address, then one topic per line", () => {
     expect(formatCard(listing, 1)).toBe(
       [
-        "1. 100 Example Way, Irvine 92618",
-        "   $950,000 (↓ from $1,050,000)",
-        "   3 bd / 3 ba · 1,650 sq ft · built 1980",
-        "   Pool · View · HOA $550/mo",
-        "   40 photos · 9 days on market · MLS# 1000000001",
-        `   "${listing.L_Remarks!.slice(0, 150)}…"`,
+        "**1. 100 Example Way, Irvine 92618**",
+        `${pad}Price: $950,000 (reduced from $1,050,000)`,
+        `${pad}Basics: 3 bd · 3 ba · 1,650 sq ft`,
+        `${pad}Details: Built 1980 · Pool · View · HOA $550/mo`,
+        `${pad}Listing: 9 days on market · 40 photos · MLS \`1000000001\``,
+        `${pad}Description: "Bright end-unit home on a quiet street with an open floor plan, an updated kitchen, a private patio and easy access to…"`,
       ].join("\n"),
     );
   });
 
-  it("handles missing and unusual description text", () => {
-    const bare = formatCard(
-      { ...listing, L_Remarks: null, AssociationFee: null, LM_Int2_3: null, PoolPrivateYN: "", ViewYN: null, PreviousListPrice: null },
-      2,
-    );
-    expect(bare).not.toContain('"');
-    expect(bare).toContain("No HOA listed");
-    expect(bare).toContain("3 bd / 3 ba · — sq ft");
-    expect(bare).not.toContain("Pool");
-    expect(bare).not.toContain("↓");
-    expect(formatCard({ ...listing, L_Remarks: "Irvine’s 🏡 home" }, 1)).toContain('"Irvine’s 🏡 home"');
+  it("indents with no-break spaces, which WhatsApp keeps", () => {
+    expect(CARD_INDENT).toBe("\u00a0\u00a0\u00a0");
   });
 
-  it("leaves phone numbers, emails and links out of the remarks snippet", () => {
+  it("says No HOA for a zero fee and HOA not listed for none", () => {
+    expect(formatCard({ ...listing, AssociationFee: "0" }, 1)).toContain("Details: Built 1980 · Pool · View · No HOA");
+    expect(formatCard({ ...listing, AssociationFee: null }, 1)).toContain("HOA not listed");
+  });
+
+  it("leaves out what the data doesn't have, and a line with nothing in it", () => {
+    const bare = formatCard(
+      {
+        ...listing,
+        L_Remarks: null,
+        L_SystemPrice: null,
+        L_Keyword2: null,
+        LM_Dec_3: null,
+        LM_Int2_3: null,
+        YearBuilt: null,
+        PoolPrivateYN: "",
+        ViewYN: null,
+        PreviousListPrice: null,
+        PhotoCount: 0,
+        DaysOnMarket: null,
+      },
+      2,
+    );
+    expect(bare).toBe(
+      ["**2. 100 Example Way, Irvine 92618**", `${pad}Price: not listed`, `${pad}Details: HOA $550/mo`, `${pad}Listing: MLS \`1000000001\``].join("\n"),
+    );
+  });
+
+  it("shows only the size parts it has", () => {
+    expect(formatCard({ ...listing, LM_Int2_3: null }, 1)).toContain("Basics: 3 bd · 3 ba\n");
+  });
+
+  it("says 1 day and 1 photo in the singular", () => {
+    expect(formatCard({ ...listing, DaysOnMarket: 1, PhotoCount: 1 }, 1)).toContain("Listing: 1 day on market · 1 photo · MLS");
+  });
+
+  it("shows a price cut only when the earlier price was higher", () => {
+    expect(formatCard({ ...listing, PreviousListPrice: 900_000 }, 1)).toContain("Price: $950,000\n");
+  });
+
+  it("keeps a short description whole and cuts a long one at a word", () => {
+    expect(formatCard({ ...listing, L_Remarks: "Irvine’s 🏡 home" }, 1)).toContain('Description: "Irvine’s 🏡 home"');
+    const cut = formatCard(listing, 1).split("Description: ")[1];
+    expect(cut.length).toBeLessThanOrEqual(REMARKS_CHARS + 3);
+    expect(cut).toMatch(/ access to…"$/);
+  });
+
+  it("puts a description written over several lines on one line", () => {
+    expect(formatCard({ ...listing, L_Remarks: "SINGLE STORY HOUSE! \nBeautiful   home." }, 1)).toContain('Description: "SINGLE STORY HOUSE! Beautiful home."');
+  });
+
+  it("leaves phone numbers, emails and links out of the description", () => {
     const card = formatCard({ ...listing, L_Remarks: "Sunny corner home. Call (626) 555-0100 or agent@example.com, tour at https://example.com/tour." }, 1);
     expect(card).toContain("Sunny corner home.");
     expect(card).not.toMatch(/555|example\.com/);
   });
 
   it("shows half baths", () => {
-    expect(formatCard({ ...listing, LM_Dec_3: "2.5" }, 1)).toContain("3 bd / 2.5 ba");
+    expect(formatCard({ ...listing, LM_Dec_3: "2.5" }, 1)).toContain("3 bd · 2.5 ba");
   });
 });
 
@@ -63,13 +107,13 @@ describe("formatPage", () => {
   it("page header", () => {
     const text = formatPage([listing], 1, 18);
     expect(text.startsWith("Showing 1–5 of 18")).toBe(true);
-    expect(text).toContain("1. 100 Example Way");
+    expect(text).toContain("**1. 100 Example Way");
   });
 
   it("numbers continue across pages", () => {
     const text = formatPage([listing, listing, listing], 2, 8);
     expect(text.startsWith("Showing 6–8 of 8")).toBe(true);
-    expect(text).toContain("6. 100 Example Way");
+    expect(text).toContain("**6. 100 Example Way");
   });
 });
 

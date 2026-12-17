@@ -49,8 +49,13 @@ export type CompsSummary = {
   recent: SoldRow[];
 };
 
-export const REMARKS_CHARS = 150;
+export const REMARKS_CHARS = 120;
 export const RECENT_SALES = 3;
+/**
+ * Card lines are indented with no-break spaces: OpenClaw's WhatsApp formatting
+ * drops ordinary leading spaces, and these survive it.
+ */
+export const CARD_INDENT = "   ";
 const DASH = "—";
 
 function num(value: Num): number | null {
@@ -65,34 +70,54 @@ const count = (value: Num) => {
   return n === null ? DASH : n.toLocaleString("en-US");
 };
 
-/** 3.0 → "3", 2.5 → "2.5". */
-const baths = (value: Num) => {
-  const n = num(value);
-  return n === null ? DASH : String(n);
-};
+const plural = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
 
+/** The description on one line, cut to about REMARKS_CHARS at a word, without contact details. */
+function description(remarks: string | null): string {
+  const text = stripContacts(remarks ?? "").replace(/\s+/g, " ").trim();
+  if (text.length <= REMARKS_CHARS) return text;
+  const cut = text.slice(0, REMARKS_CHARS);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > REMARKS_CHARS / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.\-–—]+$/, "")}…`;
+}
+
+/**
+ * One listing as a WhatsApp card: the number and address in bold, then one
+ * labeled line per topic. A line with nothing in it is left out; Price,
+ * Details (it always has the HOA) and Listing (it always has the MLS number) stay.
+ */
 export function formatCard(row: ListingRow, n: number): string {
   const place = [row.L_Address ?? DASH, [row.L_City, row.L_Zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const price = num(row.L_SystemPrice);
   const previous = num(row.PreviousListPrice);
-  const drop = price !== null && previous !== null && previous > price ? ` (↓ from ${dollars(previous)})` : "";
+  const reduced = price !== null && previous !== null && previous > price ? ` (reduced from ${dollars(previous)})` : "";
+  const beds = num(row.L_Keyword2);
+  const baths = num(row.LM_Dec_3);
+  const sqft = num(row.LM_Int2_3);
+  const basics = [beds === null ? "" : `${beds} bd`, baths === null ? "" : `${baths} ba`, sqft === null ? "" : `${count(sqft)} sq ft`].filter(Boolean);
   const year = num(row.YearBuilt);
   const hoa = num(row.AssociationFee);
-  const features = [row.PoolPrivateYN === "1" ? "Pool" : "", row.ViewYN === "1" ? "View" : ""].filter(Boolean);
-  const lines = [
-    `${n}. ${place}`,
-    `   ${price === null ? DASH : dollars(price)}${drop}`,
-    `   ${count(row.L_Keyword2)} bd / ${baths(row.LM_Dec_3)} ba · ${count(row.LM_Int2_3)} sq ft${year ? ` · built ${year}` : ""}`,
-    `   ${[...features, hoa === null ? "No HOA listed" : `HOA ${dollars(hoa)}/mo`].join(" · ")}`,
-    `   ${count(row.PhotoCount)} photos · ${count(row.DaysOnMarket)} days on market · MLS# ${row.L_DisplayId ?? DASH}`,
-  ];
+  const details = [
+    year ? `Built ${year}` : "",
+    row.PoolPrivateYN === "1" ? "Pool" : "",
+    row.ViewYN === "1" ? "View" : "",
+    hoa === null ? "HOA not listed" : hoa === 0 ? "No HOA" : `HOA ${dollars(hoa)}/mo`,
+  ].filter(Boolean);
+  const days = num(row.DaysOnMarket);
+  const photos = num(row.PhotoCount);
+  // In backticks: WhatsApp shows it as code, not as a phone number to call.
+  const listing = [days === null ? "" : `${plural(days, "day")} on market`, photos ? plural(photos, "photo") : "", `MLS \`${row.L_DisplayId ?? DASH}\``].filter(Boolean);
   // Contact details are left out: the agent shows listings, not who to call.
-  const remarks = stripContacts(row.L_Remarks ?? "");
-  if (remarks) {
-    const short = remarks.length > REMARKS_CHARS ? `${remarks.slice(0, REMARKS_CHARS)}…` : remarks;
-    lines.push(`   "${short}"`);
-  }
-  return lines.join("\n");
+  const about = description(row.L_Remarks);
+  const lines = [
+    `**${n}. ${place}**`,
+    `Price: ${price === null ? "not listed" : dollars(price)}${reduced}`,
+    basics.length ? `Basics: ${basics.join(" · ")}` : "",
+    `Details: ${details.join(" · ")}`,
+    `Listing: ${listing.join(" · ")}`,
+    about ? `Description: "${about}"` : "",
+  ].filter(Boolean);
+  return lines.map((line, i) => (i === 0 ? line : `${CARD_INDENT}${line}`)).join("\n");
 }
 
 /** A page of cards under a "Showing a–b of total" header; numbering continues across pages. */

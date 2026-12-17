@@ -50,7 +50,7 @@ describe("mls_recommend", () => {
     expect(body.outcome).toBe("ok");
     expect(body.matches.map((m: { n: number }) => m.n)).toEqual([1, 2, 3, 4, 5]);
     expect(body.matches[0].because).toContain("same city");
-    expect(body.text).toMatch(/^1\. A1 Example Ave/);
+    expect(body.text).toMatch(/^\*\*1\. A1 Example Ave/);
     expect(body.priceCheckText).toMatch(/This is market data, not an appraisal\.$/);
     expect(body.instruction).toMatch(/never call a price high, low, a good deal/i);
     // Code Mode hands the model `details`, so it has everything too.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CARD_INDENT,
   cardNumberInMessage,
   milesBetween,
   createMemoryStore,
@@ -96,7 +97,9 @@ describe("recommend", () => {
     expect(ids(result)).toEqual(["A1", "A4", "A2", "A3"]);
     expect(result.matches![0].points).toEqual({ price: 20, beds: 15, city: 15, sqft: 10, description: 40, total: 100 });
     expect(result.matches![0].because).toEqual(["same city", "3 beds", "price within 4%", "size within 300 sq ft", "similar description"]);
-    expect(result.text).toMatch(/^1\. A1 Example Ave/);
+    expect(result.text).toMatch(/^\*\*1\. A1 Example Ave/);
+    // Indented like the card's other lines, so WhatsApp keeps it under the card.
+    expect(result.matches![0].card).toContain(`\n${CARD_INDENT}Similar because: same city, 3 beds`);
   });
 
   it("breaks a tie in total points by description points", async () => {

@@ -1,7 +1,7 @@
 // "More like this one": finds the listing the user means, then the most
 // similar active listings by the handbook's score, and a price check against
 // similar sold homes. recommend() is the service behind the mls_recommend tool.
-import { formatCard, type ListingRow } from "./cards.ts";
+import { CARD_INDENT, formatCard, type ListingRow } from "./cards.ts";
 import { stripContacts } from "./embedding-text.ts";
 import { dateName, windowOf } from "./market.ts";
 import { matchCity } from "./match.ts";
@@ -370,7 +370,7 @@ async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unkn
     const because = similarBecause(targetFacts, facts, points);
     matches.push({
       listingId: row.L_ListingID,
-      card: `${formatCard(card, matches.length + 1)}\n   Similar because: ${because.join(", ") || "the closest available"}`,
+      card: `${formatCard(card, matches.length + 1)}\n${CARD_INDENT}Similar because: ${because.join(", ") || "the closest available"}`,
       remarks: remarks.slice(0, MATCH_REMARKS_CHARS),
       points,
       because,
