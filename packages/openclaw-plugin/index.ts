@@ -203,16 +203,40 @@ export function sessionScopeWarning(config: { session?: { dmScope?: string } }):
   );
 }
 
-export function createTools(deps: PluginDeps, sessionKey: string | undefined, messages?: MessageLog) {
+/**
+ * Counts update_search and mls_semantic_search attempts for each chat. In Code
+ * Mode the model often calls without reading the schema and keeps counting
+ * across calls (attempt 3 on a new message, which the schema rejects), so the
+ * plugin decides: 2 right after a needs_retry for the same latest message,
+ * otherwise 1.
+ */
+export function createRetryLog(messages?: MessageLog) {
+  const waiting = new Map<string, string | undefined>();
+  return {
+    attempt(key: string): 1 | 2 {
+      return waiting.has(key) && waiting.get(key) === messages?.latest(key) ? 2 : 1;
+    },
+    record(key: string, outcome: string | undefined) {
+      if (outcome === "needs_retry") waiting.set(key, messages?.latest(key));
+      else waiting.delete(key);
+    },
+  };
+}
+
+export type RetryLog = ReturnType<typeof createRetryLog>;
+
+export function createTools(deps: PluginDeps, sessionKey: string | undefined, messages?: MessageLog, retries: RetryLog = createRetryLog(messages)) {
   return {
     update_search: {
       name: "update_search",
       label: "Update home search",
       description: UPDATE_DESCRIPTION,
       parameters: ExtractionSchema,
-      async execute(_toolCallId: string, params: Extraction) {
+      async execute(_toolCallId: string, modelParams: Extraction) {
         return guarded(sessionKey, async (key) => {
+          const params = { ...modelParams, attempt: retries.attempt(key) };
           const result = await updateSearch(deps, key, params, messages?.latest(key));
+          retries.record(key, result.outcome);
           // A refinement of a search by description ("only under $1.5M") must keep ranking by the
           // description; the model sometimes sends it here instead of to mls_semantic_search.
           const wishes = "saved" in result && result.saved?.wishes && !params.reset ? result.saved.wishes : undefined;
@@ -289,9 +313,11 @@ export function createTools(deps: PluginDeps, sessionKey: string | undefined, me
       label: "Search by description",
       description: SEMANTIC_DESCRIPTION,
       parameters: ExtractionSchema,
-      async execute(_toolCallId: string, params: Extraction) {
+      async execute(_toolCallId: string, modelParams: Extraction) {
         return guarded(sessionKey, async (key) => {
+          const params = { ...modelParams, attempt: retries.attempt(key) };
           const result = await semanticSearch(deps, key, params, messages?.latest(key));
+          retries.record(key, result.outcome);
           logForEval("mls_semantic_search", key, params, result);
           const { outcome, summary, matchedOn, ignored, declinedPart, text, instruction, update } = result;
           // The model needs each listing's remarks for its "why it matched" line, matched to the card number.
@@ -447,9 +473,10 @@ export default definePluginEntry({
     // Needs channels.whatsapp.pluginHooks.messageReceived: true to receive
     // WhatsApp messages; without it, quotes are checked against the model's copy.
     const messages = createMessageLog();
+    const retries = createRetryLog(messages);
     api.on("message_received", (event, ctx) => recordInbound(messages, event, ctx));
     for (const name of TOOL_NAMES) {
-      api.registerTool((ctx) => createTools(deps, ctx.sessionKey, messages)[name], { name });
+      api.registerTool((ctx) => createTools(deps, ctx.sessionKey, messages, retries)[name], { name });
     }
   },
 });
