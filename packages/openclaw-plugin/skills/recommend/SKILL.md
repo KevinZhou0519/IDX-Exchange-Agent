@@ -28,7 +28,8 @@ its city when too few sold nearby.
 
 - **`ok`**: follow `instruction`. Start with "Homes like <address>:", send
   `text` exactly as returned (each card already ends with its
-  "Similar because" line), then give `priceCheckText` word for word.
+  "Similar because" line; keep its bold number-and-address line, labeled
+  lines and line breaks), then give `priceCheckText` word for word.
   You may add under a card one short phrase copied exactly from that card's
   `remarks` in `matches` (same `n`); never quote anything about who lives
   nearby, families or kids, safety, schools or places of worship.

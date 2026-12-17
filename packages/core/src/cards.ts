@@ -58,6 +58,14 @@ export const RECENT_SALES = 3;
 export const CARD_INDENT = "   ";
 const DASH = "—";
 
+/**
+ * Said with every tool result that carries cards: on WhatsApp, Gemini
+ * sometimes turned the cards into bullets and merged their lines.
+ */
+export const KEEP_CARDS =
+  "Keep every card exactly as written: its bold number-and-address line, each labeled line and the line breaks. " +
+  "Never turn cards into bullets, merge or drop lines, or add headings or tables: WhatsApp can't show them.";
+
 function num(value: Num): number | null {
   if (value === null || value === "") return null;
   const n = Number(value);

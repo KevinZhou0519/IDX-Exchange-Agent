@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  KEEP_CARDS,
   checkedEmbed,
   createMemoryStore,
   DEFAULT_MIN_SCORE,
@@ -110,7 +111,9 @@ describe("semanticSearch", () => {
     expect(ids).not.toContain("L4"); // Irvine, outside the filter
     expect(ids.length).toBeLessThanOrEqual(5);
     expect(result.text).toMatch(/^\*\*1\. L1 Example Ave/);
-    expect(result.instruction).toMatch(/Why it matched/);
+    expect(result.instruction).toContain(KEEP_CARDS);
+    // Why it matched goes right under the address, as a sentence ending with a quote from the remarks.
+    expect(result.instruction).toMatch(/right under each card's address line.*This home in/);
     // Matches are nearest, not proof: the model must say so when the remarks don't show the wish.
     expect(result.instruction).toMatch(/none of them shows? it/i);
     expect(deps.store.get("chat")?.filters.wishes).toContain("craftsman");

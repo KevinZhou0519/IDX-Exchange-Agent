@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryStore, createMessageLog, type Counter, type Db, type Sql, type TargetRow } from "@idx/core";
+import { KEEP_CARDS, createMemoryStore, createMessageLog, type Counter, type Db, type Sql, type TargetRow } from "@idx/core";
 import { fixtureVocab } from "../../core/test/fixtures/vocab.ts";
 import { createTools, type PluginDeps } from "../index.ts";
 
@@ -53,6 +53,7 @@ describe("mls_recommend", () => {
     expect(body.text).toMatch(/^\*\*1\. A1 Example Ave/);
     expect(body.priceCheckText).toMatch(/This is market data, not an appraisal\.$/);
     expect(body.instruction).toMatch(/never call a price high, low, a good deal/i);
+    expect(body.instruction).toContain(KEEP_CARDS);
     // Code Mode hands the model `details`, so it has everything too.
     expect(details(result).matches).toHaveLength(5);
   });

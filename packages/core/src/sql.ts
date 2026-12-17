@@ -127,7 +127,7 @@ export function targetById(id: string): Sql {
   return { sql: `SELECT ${TARGET_COLUMNS} FROM rets_property WHERE L_ListingID = ?`, params: [id] };
 }
 
-/** By the number cards print as "MLS#". */
+/** By the number cards print after "MLS". */
 export function targetByMls(mls: string): Sql {
   return { sql: `SELECT ${TARGET_COLUMNS} FROM rets_property WHERE L_DisplayId = ?`, params: [mls] };
 }

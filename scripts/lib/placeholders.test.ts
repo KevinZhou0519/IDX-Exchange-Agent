@@ -1,20 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { cardsInText, cardsSeen, fillPlaceholders } from "./placeholders.ts";
 
-// Made-up cards in the format the tools print.
+// Made-up cards in the format the tools print (lines indented with no-break spaces).
+const pad = "\u00a0\u00a0\u00a0";
 const page = [
   "Showing 1–2 of 2",
   "",
-  "1. 12 Example Ln, Sampleton 90000",
-  "   $1,000,000",
-  "   3 bd / 2 ba · 1,500 sq ft · built 1950",
-  "   No HOA listed",
-  "   10 photos · 5 days on market · MLS# 900000001",
+  "**1. 12 Example Ln, Sampleton 90000**",
+  `${pad}Price: $1,000,000`,
+  `${pad}Basics: 3 bd · 2 ba · 1,500 sq ft`,
+  `${pad}Details: Built 1950 · No HOA`,
+  `${pad}Listing: 5 days on market · 10 photos · MLS \`900000001\``,
   "",
-  "2. 40 Oak St Unit 3, North Sampleton 90001",
-  "   $900,000",
-  "   10 photos · 5 days on market · MLS# 900000002",
-  "   Similar because: same city",
+  "**2. 40 Oak St Unit 3, North Sampleton 90001**",
+  `${pad}Price: $900,000`,
+  `${pad}Listing: 5 days on market · 10 photos · MLS \`900000002\``,
+  `${pad}Similar because: same city`,
 ].join("\n");
 
 describe("cardsInText", () => {
@@ -44,9 +45,9 @@ describe("fillPlaceholders", () => {
 });
 
 describe("cardsSeen", () => {
-  const page1 = "1. 12 Example Ln, Sampleton 90000\n   MLS# 111\n2. 14 Example Ln, Sampleton 90000\n   MLS# 222";
-  const page2 = "6. 30 Sample Ave, Sampleton 90000\n   MLS# 666";
-  const newSearch = "1. 9 Other Rd, Exampleville 90001\n   MLS# 999";
+  const page1 = "**1. 12 Example Ln, Sampleton 90000**\n   Listing: MLS `111`\n**2. 14 Example Ln, Sampleton 90000**\n   Listing: MLS `222`";
+  const page2 = "**6. 30 Sample Ave, Sampleton 90000**\n   Listing: MLS `666`";
+  const newSearch = "**1. 9 Other Rd, Exampleville 90001**\n   Listing: MLS `999`";
 
   it("keeps earlier page numbers when a later page is shown", () => {
     const cards = cardsSeen([page1, page2]);

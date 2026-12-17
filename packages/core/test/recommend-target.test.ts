@@ -145,7 +145,7 @@ describe("findTarget by card number", () => {
 });
 
 describe("findTarget by MLS number", () => {
-  it.each(["MLS# 100000002", "mls 100000002", "100000002", "MLS#100000002"])("%s", async (ref) => {
+  it.each(["MLS# 100000002", "mls 100000002", "100000002", "MLS#100000002", "MLS `100000002`", "`100000002`"])("%s", async (ref) => {
     expect(await findTarget(setup(), "chat", ref)).toMatchObject({ outcome: "ok", target: { L_ListingID: "A2" } });
   });
 

@@ -1,7 +1,7 @@
 // "More like this one": finds the listing the user means, then the most
 // similar active listings by the handbook's score, and a price check against
 // similar sold homes. recommend() is the service behind the mls_recommend tool.
-import { CARD_INDENT, formatCard, type ListingRow } from "./cards.ts";
+import { CARD_INDENT, KEEP_CARDS, formatCard, type ListingRow } from "./cards.ts";
 import { stripContacts } from "./embedding-text.ts";
 import { dateName, windowOf } from "./market.ts";
 import { matchCity } from "./match.ts";
@@ -33,7 +33,8 @@ export type TargetLookup =
 const MAX_CANDIDATES = 3;
 
 const CARD_NUMBER = /^\d{1,2}$/;
-const MLS_NUMBER = /^(?:MLS\s*#?\s*)?(\d{6,})$/i;
+// Cards print it in backticks (MLS `123456789`), so a copied number may keep them.
+const MLS_NUMBER = /^(?:MLS\s*#?\s*)?`?(\d{6,})`?$/i;
 
 const ASK = "Ask which listing they mean: its number on the last cards shown, its MLS number or its address.";
 /** Without this the model fetched a page the user never saw and picked "card 2" from it. */
@@ -406,7 +407,7 @@ async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unkn
     priceCheckText: checkText,
     factsOnly,
     instruction: [
-      `Start with one line: "Homes like ${address}:". Then send \`text\` exactly as it is, with each card's "Similar because" line.`,
+      `Start with one line: "Homes like ${address}:". Then send \`text\` exactly as it is, with each card's "Similar because" line. ${KEEP_CARDS}`,
       ...notes,
       "You may add under a card one short phrase copied exactly from that listing's `remarks` that shows what it shares with " +
         `${address}. Never quote remarks about who lives nearby, families or kids, safety, schools or places of worship.`,

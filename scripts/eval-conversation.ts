@@ -41,6 +41,7 @@ import { matchesSubset } from "./lib/match-subset.ts";
 import { callLimit, missingTools, outOfOrder } from "./lib/mixed.ts";
 import { cardsSeen, fillPlaceholders, type SeenCard } from "./lib/placeholders.ts";
 import { replyText } from "./lib/reply-text.ts";
+import { cardProblems, formatProblems } from "./lib/whatsapp-format.ts";
 import { whyQuoteProblems } from "./lib/why-quotes.ts";
 
 type Expect = {
@@ -308,7 +309,14 @@ for (const conversation of conversations) {
     const priceChecks = reply.split("\n").filter((line) => /price check|per sq ft|not an appraisal/i.test(line)).join("\n");
     // Knowledge answers too: a count or date must come from the pieces.
     const mustBeGrounded = soFar.some((c) => c.tool === "market_report" || c.tool === "mls_knowledge") ? reply : soFar.some((c) => c.tool === "mls_recommend") ? priceChecks : "";
-    const checked = [...(await checkSemantic(calls, reply)), ...(await checkRecommend(calls))];
+    // Cards go out exactly as this turn's tools wrote them, and nothing WhatsApp can't show.
+    const cardTexts = calls.map((c) => (c.details as { text?: unknown } | null)?.text).filter((text): text is string => typeof text === "string");
+    const checked = [
+      ...(await checkSemantic(calls, reply)),
+      ...(await checkRecommend(calls)),
+      ...cardProblems(reply, cardTexts),
+      ...formatProblems(reply).map((what) => `reply has ${what}`),
+    ];
     const problems = timedOut ? ["timed out"] : judge(calls, turn.expect, reply, sources, mustBeGrounded, checked);
     turnCount++;
     if (timedOut) timeouts++;
