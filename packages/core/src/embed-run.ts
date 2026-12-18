@@ -55,7 +55,7 @@ export function planEmbedding(
 }
 
 export async function runEmbedding(
-  plan: EmbeddingPlan,
+  plan: Pick<EmbeddingPlan, "toEmbed" | "toRemove">,
   embedder: Embedder,
   store: VectorStore,
   onBatch?: (done: number, total: number) => void,

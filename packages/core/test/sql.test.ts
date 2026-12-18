@@ -8,6 +8,7 @@ import {
   recommendCandidates,
   similarSalesNear,
   soldComps,
+  tableColumns,
   targetByAddress,
   type ResolvedFilters,
 } from "../src/index.ts";
@@ -161,5 +162,16 @@ describe("similarSalesNear", () => {
     expect(east - -118).toBeCloseTo(3 / (69.05 * Math.cos((34 * Math.PI) / 180)), 4);
     expect(-118 - west).toBeCloseTo(east - -118, 8);
     expect(rest).toEqual(["Condominium", 1200, 1800]);
+  });
+});
+
+describe("tableColumns", () => {
+  it("reads one table's column names and types in table order", () => {
+    expect(tableColumns("california_sold")).toEqual({
+      sql:
+        "SELECT COLUMN_NAME AS name, DATA_TYPE AS type FROM information_schema.COLUMNS " +
+        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION",
+      params: ["california_sold"],
+    });
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryStore, createMessageLog, type Counter, type Db, type SemanticDeps, type Sql, type TargetRow } from "@idx/core";
+import { createMemoryStore, createMessageLog, type Counter, type Db, type Sql, type TargetRow } from "@idx/core";
 import { fixtureVocab } from "../../core/test/fixtures/vocab.ts";
-import { createTools } from "../index.ts";
+import { createTools, type PluginDeps } from "../index.ts";
 
 const details = (result: { details: unknown }) => result.details as Record<string, any>;
 const content = (result: { content: { text: string }[] }) => JSON.parse(result.content[0].text);
@@ -15,7 +15,7 @@ const home = (id: string, over: Partial<TargetRow> = {}): TargetRow => ({
 });
 const LISTINGS = [home("T1", { L_Address: "12 Example Ln" }), ...[1, 2, 3, 4, 5, 6].map((n) => home(`A${n}`, { L_SystemPrice: 1_000_000 + n * 30_000 }))];
 
-function deps(): SemanticDeps {
+function deps(): PluginDeps {
   const db: Db = {
     async query<T>(q: Sql) {
       if (q.sql.includes("MIN(CloseDate)")) return [{ first: "2026-03-18", last: "2026-09-17" }] as T[];
@@ -32,7 +32,7 @@ function deps(): SemanticDeps {
   const counter: Counter = { count: async () => 0, facet: async () => [], priceQuartiles: async () => [0, 0, 0] };
   const store = createMemoryStore();
   store.saveShown("chat", [{ n: 1, listingId: "T1" }]);
-  return { store, db, counter, vocab: fixtureVocab, embedder: { model: "none", dimensions: 2, embed: async () => [] } as never, vectors: () => null };
+  return { store, db, counter, vocab: fixtureVocab, embedder: { model: "none", dimensions: 2, embed: async () => [] } as never, vectors: () => null, knowledge: () => null };
 }
 
 describe("mls_recommend", () => {

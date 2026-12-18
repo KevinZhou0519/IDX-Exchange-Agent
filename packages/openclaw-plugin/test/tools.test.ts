@@ -9,8 +9,8 @@ const details = (result: { details: unknown }) => result.details as Record<strin
 const irvineMessage = { text: "homes in Irvine", attempt: 1, cities: [{ value: "Irvine", evidence: "Irvine" }] };
 
 describe("conversational search tools", () => {
-  it("names the six tools", () => {
-    expect(Object.keys(createTools(fakeDeps(3), "chat-a"))).toEqual(["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend"]);
+  it("names the seven tools", () => {
+    expect(Object.keys(createTools(fakeDeps(3), "chat-a"))).toEqual(["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend", "mls_knowledge"]);
     expect(createTools(fakeDeps(3), "chat-a").update_search.name).toBe("update_search");
   });
 

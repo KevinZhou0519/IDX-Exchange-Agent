@@ -28,3 +28,8 @@ export * from "./median.ts";
 export * from "./recommend-score.ts";
 export * from "./price-check.ts";
 export * from "./recommend.ts";
+export * from "./knowledge-sources.ts";
+export * from "./knowledge-index.ts";
+export * from "./knowledge-search.ts";
+export * from "./retrieval-score.ts";
+export * from "./knowledge.ts";

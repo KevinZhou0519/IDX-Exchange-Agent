@@ -36,6 +36,8 @@ import {
   similarSales,
   similarSalesNear,
   sizeBand,
+  tableColumns,
+  topSoldCities,
   targetByAddress,
   targetById,
   targetByMls,
@@ -344,5 +346,28 @@ describe.skipIf(!available)("price check sales near a listing on the real data",
     });
     expect(rows.length).toBe(Number(n));
     expect(rows.length).toBeGreaterThan(0);
+  });
+});
+
+describe.skipIf(!available)("table columns on the real database", () => {
+  it.each(["rets_property", "california_sold"] as const)("lists every column of %s, as the read-only user sees them", async (table) => {
+    const columns = await db.query<{ name: string; type: string }>(tableColumns(table));
+    const [{ n }] = await db.query<{ n: number }>({
+      sql: "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
+      params: [table],
+    });
+    expect(columns.length).toBe(Number(n));
+    expect(columns.length).toBeGreaterThan(10);
+    expect(columns.every((c) => c.name && c.type)).toBe(true);
+  });
+});
+
+describe.skipIf(!available)("top sold cities on the real database", () => {
+  it("returns cities ordered by their number of sales", async () => {
+    const rows = await db.query<{ city: string; sales: number }>(topSoldCities(5));
+    expect(rows).toHaveLength(5);
+    const counts = rows.map((r) => Number(r.sales));
+    expect(counts).toEqual([...counts].sort((a, b) => b - a));
+    expect(rows.every((r) => r.city.trim())).toBe(true);
   });
 });

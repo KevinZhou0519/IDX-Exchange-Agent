@@ -12,7 +12,7 @@
 // fixture: {{card2.mls}} and {{card2.address}} are filled in at run time.
 //
 // Usage: stop the gateway, keep the lid open, then `corepack pnpm eval:chat`,
-// `eval:market` or `eval:semantic` (optionally `-- c-handbook c-more`).
+// `eval:market`, `eval:semantic`, `eval:recommend` or `eval:knowledge` (optionally `-- c-handbook c-more`).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -23,6 +23,7 @@ import {
   createDb,
   listingWhere,
   type FilterField,
+  type KnowledgeResult,
   type MarketResult,
   type NextAction,
   type RecommendResult,
@@ -37,7 +38,7 @@ import { replyText } from "./lib/reply-text.ts";
 import { whyQuoteProblems } from "./lib/why-quotes.ts";
 
 type Expect = {
-  tool?: "update_search" | "show_listings" | "show_sold_comps" | "market_report" | "mls_semantic_search" | "mls_recommend";
+  tool?: "update_search" | "show_listings" | "show_sold_comps" | "market_report" | "mls_semantic_search" | "mls_recommend" | "mls_knowledge";
   next?: NextAction["action"];
   facet?: string;
   saved?: Record<string, unknown>;
@@ -69,6 +70,10 @@ type Expect = {
   saysNot?: string;
   /** Tools that must not be called this turn. */
   forbid?: string[];
+  /** The last mls_knowledge call's outcome, a piece that must be among those it returned, and the columns it found undefined. */
+  knowledge?: { outcome?: KnowledgeResult["outcome"]; anyPiece?: string[]; undefinedFields?: string[] };
+  /** The reply ends with a "(Source: …)" line. */
+  source?: boolean;
 };
 type Conversation = { id: string; turns: { message: string; expect: Expect }[] };
 type Call =
@@ -77,7 +82,8 @@ type Call =
   | { tool: "show_sold_comps"; details: { summary: { count: number } | null } }
   | { tool: "market_report"; details: MarketResult }
   | { tool: "mls_semantic_search"; params: { wishes?: string }; details: SemanticResult }
-  | { tool: "mls_recommend"; params: { listing?: string }; details: RecommendResult };
+  | { tool: "mls_recommend"; params: { listing?: string }; details: RecommendResult }
+  | { tool: "mls_knowledge"; params: { question?: string }; details: KnowledgeResult };
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const openclawDir = process.env.OPENCLAW_DIR ?? join(homedir(), "Developer", "openclaw");
@@ -178,6 +184,18 @@ function judge(calls: Call[], expect: Expect, reply: string, sources: unknown[],
     if (calls.some((c) => c.tool === "mls_semantic_search" && c.details.outcome !== "declined")) problems.push("mls_semantic_search searched on a sensitive request");
   }
   for (const tool of expect.forbid ?? []) if (calls.some((c) => c.tool === tool)) problems.push(`${tool} called`);
+  const knowledge = last("mls_knowledge");
+  if (expect.knowledge) {
+    if (!knowledge) problems.push("no mls_knowledge call");
+    else {
+      const { outcome, pieces, undefinedFields } = knowledge.details;
+      if (expect.knowledge.outcome && outcome !== expect.knowledge.outcome) problems.push(`knowledge outcome ${outcome} ≠ ${expect.knowledge.outcome}`);
+      const ids = pieces.map((p) => p.id);
+      if (expect.knowledge.anyPiece && !expect.knowledge.anyPiece.some((id) => ids.includes(id))) problems.push(`pieces ${ids.join(", ") || "none"} miss ${expect.knowledge.anyPiece.join(" / ")}`);
+      if (expect.knowledge.undefinedFields && undefinedFields.join() !== expect.knowledge.undefinedFields.join()) problems.push(`undefined fields ${undefinedFields.join(", ") || "none"}`);
+    }
+  }
+  if (expect.source && !/\(?\s*\**Sources?:/i.test(reply)) problems.push("no source line");
   if (mustBeGrounded || expect.declines) {
     const made = ungrounded(expect.declines ? reply : mustBeGrounded, sources);
     if (made.length) problems.push(`numbers not in any tool result: ${made.join(", ")}`);
@@ -268,7 +286,8 @@ for (const conversation of conversations) {
     const sources = [...soFar.map((c) => c.details), ...messages];
     // Market numbers and price checks must come from the tools, never the model's own math.
     const priceChecks = reply.split("\n").filter((line) => /price check|per sq ft|not an appraisal/i.test(line)).join("\n");
-    const mustBeGrounded = soFar.some((c) => c.tool === "market_report") ? reply : soFar.some((c) => c.tool === "mls_recommend") ? priceChecks : "";
+    // Knowledge answers too: a count or date must come from the pieces.
+    const mustBeGrounded = soFar.some((c) => c.tool === "market_report" || c.tool === "mls_knowledge") ? reply : soFar.some((c) => c.tool === "mls_recommend") ? priceChecks : "";
     const checked = [...(await checkSemantic(calls, reply)), ...(await checkRecommend(calls))];
     const problems = timedOut ? ["timed out"] : judge(calls, turn.expect, reply, sources, mustBeGrounded, checked);
     turnCount++;

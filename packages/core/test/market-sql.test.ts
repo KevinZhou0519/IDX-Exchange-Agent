@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeByType, citySales, dataWindow } from "../src/index.ts";
+import { activeByType, citySales, dataWindow, topSoldCities } from "../src/index.ts";
 
 const SALE_COLUMNS = [
   "ClosePrice", "ListPrice", "OriginalListPrice", "LivingArea", "DaysOnMarket", "CloseDate", "PostalCode", "PropertySubType",
@@ -51,5 +51,16 @@ describe("market queries", () => {
     for (const q of [citySales(["Irvine"]), activeByType(["Irvine"]), dataWindow()]) {
       expect(q.sql).not.toMatch(/Address|Agent|Office|Buyer|Remarks|DisplayId/i);
     }
+  });
+});
+
+describe("topSoldCities", () => {
+  it("lists the cities with the most sales up to today, most first", () => {
+    expect(topSoldCities(10)).toEqual({
+      sql:
+        "SELECT City AS city, COUNT(*) AS sales FROM california_sold WHERE City IS NOT NULL AND City <> '' AND CloseDate <= CURDATE() " +
+        "GROUP BY City ORDER BY sales DESC, City LIMIT ?",
+      params: [10],
+    });
   });
 });
