@@ -120,6 +120,15 @@ describe("email drafts", () => {
     }
   });
 
+  it("drafts no alert when nothing matches the saved search", async () => {
+    const s = setup();
+    s.deps.db.query = async <T,>(q: Sql) => (q.sql.includes("COUNT(*)") ? [{ total: 0 }] : []) as T[];
+    const result = await draftEmail(s.deps, "chat", { kind: "listing_alert", text: "email me my listing alert" });
+    expect(result.outcome).toBe("needs_input");
+    expect(result.instruction).toMatch(/No homes match/);
+    expect(s.deps.drafts.latestPending("chat")).toBeUndefined();
+  });
+
   it("writes plain text: no WhatsApp bold, code ticks or no-break indents", () => {
     expect(plainText("**1. 1 Example Ln**\n   Listing: MLS `900000001`")).toBe("1. 1 Example Ln\n   Listing: MLS 900000001");
   });

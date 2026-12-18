@@ -171,6 +171,7 @@ async function compose(deps: EmailDeps, sessionKey: string, kind: EmailKind, fie
     const [{ total }] = await deps.db.query<{ total: number | string }>(countListings(saved.filters));
     // One page of the cheapest matches: never more than PAGE_SIZE (≤ MAX_EMAIL_ROWS) homes.
     const rows = (await deps.db.query<ListingRow>(listingsPage(saved.filters, 1))).slice(0, Math.min(PAGE_SIZE, MAX_EMAIL_ROWS));
+    if (!rows.length) return { instruction: "No homes match the saved search right now, so there's nothing to send. Offer to widen the search. Draft nothing." };
     const label = summarize(saved.filters);
     const lines = [
       `Listing alert: ${label}`,
