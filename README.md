@@ -160,7 +160,7 @@ Prerequisites: Node 24.16+, pnpm (via corepack), MySQL 8.4, Python 3.12.
        elevated: { enabled: false },
      },
      agents: { entries: { main: { skills: ["property-search", "semantic-search",
-       "market-stats", "recommend", "knowledge", "coordinator"] } } },
+       "market-stats", "recommend", "knowledge", "coordinator", "email"] } } },
    }
    ```
    Then check it with `corepack pnpm openclaw config validate`. With OpenClaw's
