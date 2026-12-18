@@ -222,6 +222,9 @@ The MLS data is licensed CRMLS data supplied by IDX Exchange. It is **not** in
 this repository and must never be committed. `.gitignore` excludes `*.sql`
 dumps and the `data/` folder.
 
+Which columns the agent reads, what each one holds and the quirks found
+while building it: [docs/schema-annotations.md](docs/schema-annotations.md).
+
 ## Repository layout
 
 ```text
