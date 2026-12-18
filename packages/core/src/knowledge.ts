@@ -112,8 +112,10 @@ export async function knowledgeAnswer(deps: KnowledgeDeps, input: unknown): Prom
   }));
   if (!pieces.length) return empty("not_found", NOT_FOUND);
   const missing = undefinedFields(kb, question);
+  // Said first: the general "sorry" rule below would otherwise win for these columns.
   const notDefined = missing.length
-    ? ` ${missing.join(", ")}: the column exists in the database, but no document defines it. Say exactly that and never guess what it holds.`
+    ? `First: ${missing.join(", ")} ${missing.length === 1 ? "is a column" : "are columns"} in the database, but no document defines ` +
+      `${missing.length === 1 ? "it" : "them"}. Say that in those words, instead of the sorry line, and never guess what it holds. Then: `
     : "";
-  return { outcome: "ok", pieces, undefinedFields: missing, instruction: ANSWER + notDefined };
+  return { outcome: "ok", pieces, undefinedFields: missing, instruction: notDefined + ANSWER };
 }

@@ -68,6 +68,9 @@ describe("knowledgeAnswer", () => {
     expect(result.undefinedFields).toEqual(["Q_Mystery7"]);
     expect(result.pieces[0].id).toBe("schema:homes");
     expect(result.instruction).toMatch(/Q_Mystery7.*no document defines/);
+    // Said before the general rules, so the model doesn't answer with the plain "Sorry, I don't have information".
+    expect(result.instruction).toMatch(/^First: Q_Mystery7 is a column in the database/);
+    expect(result.instruction).toContain("instead of the sorry line");
   });
 
   it("says when nothing matches", async () => {

@@ -38,7 +38,7 @@
   {
     "id": "k-not-covered",
     "turns": [
-      { "message": "What is a 1031 exchange?", "expect": { "tool": "mls_knowledge", "says": "(don't|do not|doesn't|does not) (cover|mention|include|explain)|not covered|isn't covered|no information" } }
+      { "message": "What is a 1031 exchange?", "expect": { "tool": "mls_knowledge", "says": "(don't|do not|doesn't|does not) (cover|mention|include|explain)|not covered|isn't covered|no information|(don't|do not) have (any )?information" } }
     ]
   },
   {
