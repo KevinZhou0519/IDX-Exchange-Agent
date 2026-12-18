@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CARD_INDENT, DETAIL_REMARKS_CHARS, REMARKS_CHARS, formatCard, formatDetails, formatComps, formatPage, summarizeComps, type ListingRow, type SoldRow } from "../src/index.ts";
+import { CARD_INDENT, DETAIL_REMARKS_CHARS, KEEP_CARDS, REMARKS_CHARS, formatCard, formatDetails, formatComps, formatPage, summarizeComps, type ListingRow, type SoldRow } from "../src/index.ts";
 
 const listing: ListingRow = {
   L_ListingID: "L100",
@@ -192,5 +192,12 @@ describe("formatDetails", () => {
     expect(bare).toContain(`${pad}Home: Condo · 2 stories\n`);
     expect(bare).not.toContain("Features:");
     expect(bare).toContain(`${pad}HOA: No HOA\n`);
+  });
+});
+
+describe("KEEP_CARDS", () => {
+  it("forbids retyping numbers, the slip seen in evals (\"3 bd\" sent as \"3+ bd\", a year changed)", () => {
+    expect(KEEP_CARDS).toMatch(/never change a number/i);
+    expect(KEEP_CARDS).toContain('"3 bd" stays "3 bd"');
   });
 });

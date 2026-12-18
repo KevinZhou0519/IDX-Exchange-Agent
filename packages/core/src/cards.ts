@@ -68,6 +68,7 @@ export const NO_HEADINGS =
 
 export const KEEP_CARDS =
   "Keep every card exactly as written: its bold number-and-address line, each labeled line and the line breaks. " +
+  'Copy it, never retype it: never change a number ("3 bd" stays "3 bd", never "3+ bd"; years and prices exactly as given). ' +
   "Never turn cards into bullets, merge or drop lines, or add headings or tables: WhatsApp can't show them.";
 
 function num(value: Num): number | null {
