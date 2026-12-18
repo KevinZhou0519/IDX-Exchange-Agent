@@ -25,6 +25,11 @@ WhatsApp; the agent answers from California MLS data: active listings
 
 ## Architecture
 
+![Architecture: You on WhatsApp, the OpenClaw gateway, the main agent (Gemini), seven tools, and where the facts come from](docs/architecture.png)
+
+<details>
+<summary>Detailed diagram with tool names</summary>
+
 ```mermaid
 flowchart LR
   user([User on WhatsApp]) <--> gw[OpenClaw gateway<br/>WhatsApp channel, allowlist,<br/>sessions, 👀 reaction]
@@ -66,6 +71,8 @@ flowchart LR
   know -. embeds the question .-> gemini
   email -- only after the user's yes,<br/>only to the owner --> gmail[[Gmail SMTP<br/>or local outbox]]
 ```
+
+</details>
 
 One main agent (Gemini) picks the tools each message needs; the tools do every
 lookup and calculation in code against read-only MySQL, and the model only words
