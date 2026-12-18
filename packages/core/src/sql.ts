@@ -123,6 +123,14 @@ export function listingsByIds(ids: string[]): Sql {
 /** A listing the user named ("more like this one"): card columns plus its type. */
 const TARGET_COLUMNS = `${LISTING_COLUMNS}, L_Type_, LMD_MP_Latitude, LMD_MP_Longitude, LotSizeSquareFeet`;
 
+/** One listing with everything its details view shows. */
+export function detailsById(id: string): Sql {
+  return {
+    sql: `SELECT ${LISTING_COLUMNS}, L_Type_, LotSizeSquareFeet, StoriesTotal, GarageYN, AttachedGarageYN, FireplaceYN FROM rets_property WHERE L_ListingID = ?`,
+    params: [id],
+  };
+}
+
 export function targetById(id: string): Sql {
   return { sql: `SELECT ${TARGET_COLUMNS} FROM rets_property WHERE L_ListingID = ?`, params: [id] };
 }

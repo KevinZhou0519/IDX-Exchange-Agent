@@ -92,3 +92,21 @@ describe("mls_recommend", () => {
     expect(body).toMatchObject({ outcome: "ok", declinedPart: "safety" });
   });
 });
+
+describe("listing_details", () => {
+  it("is described for 'tell me more' about one listing, and sends 'more like' elsewhere", () => {
+    const tool = createTools(deps(), "chat").listing_details;
+    expect(tool.name).toBe("listing_details");
+    expect(tool.description).toMatch(/tell me more/i);
+    expect(tool.description).toMatch(/not for homes like it.*mls_recommend/i);
+  });
+
+  it("returns the listing's details for the card the user named", async () => {
+    const result = await createTools(deps(), "chat").listing_details.execute("t1", { listing: "1", text: "tell me more about the first one" });
+    const body = content(result);
+    expect(body.outcome).toBe("ok");
+    expect(body.text).toMatch(/^\*\*1\. /);
+    expect(body.instruction).toContain(KEEP_CARDS);
+    expect(details(result).text).toBe(body.text);
+  });
+});

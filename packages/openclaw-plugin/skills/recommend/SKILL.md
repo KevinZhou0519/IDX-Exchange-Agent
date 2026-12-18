@@ -1,6 +1,6 @@
 ---
 name: recommend
-description: Use when the user wants homes like one listing ("more like the second one", "anything similar to MLS# 123456789?", "homes like 12 Example Ln, Irvine") or asks whether a listing is priced fairly; call mls_recommend with that listing's card number, MLS# or address. What homes like the search sold for stays with show_sold_comps; a new search stays with update_search or mls_semantic_search. Never match on who lives in an area, whether it is safe, religion or how a buyer pays: decline that part in one sentence and recommend on the rest.
+description: Use when the user wants homes like one listing ("more like the second one", "anything similar to MLS# 123456789?", "homes like 12 Example Ln, Irvine") or asks whether a listing is priced fairly; call mls_recommend with that listing's card number, MLS# or address. "Tell me more about the second one" (its details, not similar homes) is listing_details. What homes like the search sold for stays with show_sold_comps; a new search stays with update_search or mls_semantic_search. Never match on who lives in an area, whether it is safe, religion or how a buyer pays: decline that part in one sentence and recommend on the rest.
 ---
 
 # Homes like this one

@@ -17,6 +17,7 @@ one reply.
 | What similar homes sold for, during a search | `show_sold_comps` | property-search |
 | Homes by style or feel: "charming craftsman", "room to work from home" | `mls_semantic_search` | semantic-search |
 | Homes like one listing, or whether it is priced fairly | `mls_recommend` | recommend |
+| More about one listing: "tell me more about the second one", its lot, HOA, garage | `listing_details` | send its `text` as written, then offer a price check or homes like it |
 | A city's market: prices, trend, days on market, supply, comparing cities | `market_report` | market-stats |
 | What a term, field or column means; how buying works | `mls_knowledge` | knowledge |
 

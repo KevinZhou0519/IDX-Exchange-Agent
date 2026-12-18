@@ -10,6 +10,7 @@ import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import {
   ExtractionSchema,
   KEEP_CARDS,
+  listingDetails,
   MAX_CITIES,
   PAGE_SIZE,
   buildKnowledgeBase,
@@ -101,6 +102,13 @@ const RecommendSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+
+const DETAILS_DESCRIPTION = [
+  "Everything we have on one listing (\"tell me more about the second one\", \"details on MLS# 123456789\", \"what's the HOA on 12 Example Ln?\"):",
+  "price, beds, baths, size, lot, home type, stories, garage, pool, view, fireplace, HOA and a longer description.",
+  "Put in `listing` the card number shown, its MLS# or its address.",
+  "Not for homes like it or whether it's priced fairly (mls_recommend), and not for a new search (update_search).",
+].join(" ");
 
 const KNOWLEDGE_DESCRIPTION = [
   "Looks up the reference documents (the Real Estate Data Analyst Primer, Trestle's RESO field definitions, the database schema,",
@@ -349,6 +357,20 @@ export function createTools(deps: PluginDeps, sessionKey: string | undefined, me
         });
       },
     },
+    listing_details: {
+      name: "listing_details",
+      label: "Listing details",
+      description: DETAILS_DESCRIPTION,
+      parameters: RecommendSchema,
+      async execute(_toolCallId: string, params: { listing: string; text: string }) {
+        return guarded(sessionKey, async (key) => {
+          // Code Mode does not enforce the schema; listingDetails() checks the input itself.
+          const result = await listingDetails(deps, key, params, messages?.latest(key));
+          logForEval("listing_details", key, params, result);
+          return textResult(JSON.stringify(result), result);
+        });
+      },
+    },
     mls_knowledge: {
       name: "mls_knowledge",
       label: "Reference documents",
@@ -371,7 +393,7 @@ export function createTools(deps: PluginDeps, sessionKey: string | undefined, me
 }
 
 export type IdxTools = ReturnType<typeof createTools>;
-const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend", "mls_knowledge"] as const;
+const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend", "mls_knowledge", "listing_details"] as const;
 
 /**
  * Loads the listing vectors the first time a search by description needs them,

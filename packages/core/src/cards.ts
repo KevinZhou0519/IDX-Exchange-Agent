@@ -84,21 +84,17 @@ const count = (value: Num) => {
 
 const plural = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
 
-/** The description on one line, cut to about REMARKS_CHARS at a word, without contact details. */
-function description(remarks: string | null): string {
+/** The description on one line, cut to about `max` characters at a word, without contact details. */
+function description(remarks: string | null, max = REMARKS_CHARS): string {
   const text = stripContacts(remarks ?? "").replace(/\s+/g, " ").trim();
-  if (text.length <= REMARKS_CHARS) return text;
-  const cut = text.slice(0, REMARKS_CHARS);
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
   const space = cut.lastIndexOf(" ");
-  return `${(space > REMARKS_CHARS / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.\-–—]+$/, "")}…`;
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.\-–—]+$/, "")}…`;
 }
 
-/**
- * One listing as a WhatsApp card: the number and address in bold, then one
- * labeled line per topic. A line with nothing in it is left out; Price,
- * Details (it always has the HOA) and Listing (it always has the MLS number) stay.
- */
-export function formatCard(row: ListingRow, n: number): string {
+/** The lines every view of a listing shares, so a card and its details read alike. */
+function common(row: ListingRow) {
   const place = [row.L_Address ?? DASH, [row.L_City, row.L_Zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const price = num(row.L_SystemPrice);
   const previous = num(row.PreviousListPrice);
@@ -106,30 +102,91 @@ export function formatCard(row: ListingRow, n: number): string {
   const beds = num(row.L_Keyword2);
   const baths = num(row.LM_Dec_3);
   const sqft = num(row.LM_Int2_3);
-  const basics = [beds === null ? "" : `${beds} bd`, baths === null ? "" : `${baths} ba`, sqft === null ? "" : `${count(sqft)} sq ft`].filter(Boolean);
-  const year = num(row.YearBuilt);
   const hoa = num(row.AssociationFee);
-  const details = [
-    year ? `Built ${year}` : "",
-    row.PoolPrivateYN === "1" ? "Pool" : "",
-    row.ViewYN === "1" ? "View" : "",
-    hoa === null ? "HOA not listed" : hoa === 0 ? "No HOA" : `HOA ${dollars(hoa)}/mo`,
-  ].filter(Boolean);
   const days = num(row.DaysOnMarket);
   const photos = num(row.PhotoCount);
-  // In backticks: WhatsApp shows it as code, not as a phone number to call.
-  const listing = [days === null ? "" : `${plural(days, "day")} on market`, photos ? plural(photos, "photo") : "", `MLS \`${row.L_DisplayId ?? DASH}\``].filter(Boolean);
+  return {
+    place,
+    price: `Price: ${price === null ? "not listed" : dollars(price)}${reduced}`,
+    basics: [beds === null ? "" : `${beds} bd`, baths === null ? "" : `${baths} ba`, sqft === null ? "" : `${count(sqft)} sq ft`].filter(Boolean),
+    year: num(row.YearBuilt),
+    hoa: hoa === null ? "HOA not listed" : hoa === 0 ? "No HOA" : `HOA ${dollars(hoa)}/mo`,
+    // In backticks: WhatsApp shows it as code, not as a phone number to call.
+    listing: `Listing: ${[days === null ? "" : `${plural(days, "day")} on market`, photos ? plural(photos, "photo") : "", `MLS \`${row.L_DisplayId ?? DASH}\``].filter(Boolean).join(" · ")}`,
+  };
+}
+
+const indent = (lines: string[]) => lines.filter(Boolean).map((line, i) => (i === 0 ? line : `${CARD_INDENT}${line}`)).join("\n");
+
+/**
+ * One listing as a WhatsApp card: the number and address in bold, then one
+ * labeled line per topic. A line with nothing in it is left out; Price,
+ * Details (it always has the HOA) and Listing (it always has the MLS number) stay.
+ */
+export function formatCard(row: ListingRow, n: number): string {
+  const c = common(row);
+  const details = [c.year ? `Built ${c.year}` : "", row.PoolPrivateYN === "1" ? "Pool" : "", row.ViewYN === "1" ? "View" : "", c.hoa].filter(Boolean);
   // Contact details are left out: the agent shows listings, not who to call.
   const about = description(row.L_Remarks);
-  const lines = [
-    `**${n}. ${place}**`,
-    `Price: ${price === null ? "not listed" : dollars(price)}${reduced}`,
-    basics.length ? `Basics: ${basics.join(" · ")}` : "",
+  return indent([
+    `**${n}. ${c.place}**`,
+    c.price,
+    c.basics.length ? `Basics: ${c.basics.join(" · ")}` : "",
     `Details: ${details.join(" · ")}`,
-    `Listing: ${listing.join(" · ")}`,
+    c.listing,
     about ? `Description: "${about}"` : "",
-  ].filter(Boolean);
-  return lines.map((line, i) => (i === 0 ? line : `${CARD_INDENT}${line}`)).join("\n");
+  ]);
+}
+
+export const DETAIL_REMARKS_CHARS = 500;
+
+export type DetailRow = ListingRow & {
+  L_Type_: string | null;
+  LotSizeSquareFeet: Num;
+  StoriesTotal: Num;
+  GarageYN: string | null;
+  AttachedGarageYN: string | null;
+  FireplaceYN: string | null;
+};
+
+const TYPE_WORDS: Record<string, string> = {
+  SingleFamilyResidence: "Single family",
+  Condominium: "Condo",
+  Townhouse: "Townhouse",
+  ManufacturedOnLand: "Manufactured home",
+  ManufacturedHome: "Manufactured home",
+  Duplex: "Duplex",
+  Triplex: "Triplex",
+  Quadruplex: "Fourplex",
+  Cabin: "Cabin",
+};
+/** "StockCooperative" → "Stock cooperative" for types without a plain name above. */
+const typeWords = (type: string) => TYPE_WORDS[type] ?? type.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/ \w/g, (m) => m.toLowerCase());
+
+/**
+ * Everything we have on one listing ("tell me more about the second one"): the
+ * card's lines plus lot, home type, stories, garage and fireplace, and a longer
+ * description. `n` is its card number when the user picked it from the cards.
+ */
+export function formatDetails(row: DetailRow, n: number | null): string {
+  const c = common(row);
+  const lot = num(row.LotSizeSquareFeet);
+  const stories = num(row.StoriesTotal);
+  const garage = row.AttachedGarageYN === "1" ? "attached garage" : row.GarageYN === "1" ? "garage" : "";
+  const home = [row.L_Type_ ? typeWords(row.L_Type_) : "", stories ? plural(stories, "story").replace("storys", "stories") : "", c.year ? `built ${c.year}` : "", garage].filter(Boolean);
+  const features = [row.PoolPrivateYN === "1" ? "Pool" : "", row.ViewYN === "1" ? "View" : "", row.FireplaceYN === "1" ? "Fireplace" : ""].filter(Boolean);
+  const basics = [...c.basics, lot && lot > 0 ? `lot ${count(lot)} sq ft` : ""].filter(Boolean);
+  const about = description(row.L_Remarks, DETAIL_REMARKS_CHARS);
+  return indent([
+    `**${n === null ? "" : `${n}. `}${c.place}**`,
+    c.price,
+    basics.length ? `Basics: ${basics.join(" · ")}` : "",
+    home.length ? `Home: ${home.join(" · ")}` : "",
+    features.length ? `Features: ${features.join(" · ")}` : "",
+    `HOA: ${c.hoa.replace(/^HOA /, "")}`,
+    c.listing,
+    about ? `Description: "${about}"` : "",
+  ]);
 }
 
 /** A page of cards under a "Showing a–b of total" header; numbering continues across pages. */

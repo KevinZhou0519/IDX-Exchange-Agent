@@ -31,6 +31,7 @@ import {
   type KnowledgeResult,
   type MarketResult,
   type NextAction,
+  type DetailsResult,
   type RecommendResult,
   type SemanticResult,
   similarRemarks,
@@ -45,7 +46,7 @@ import { cardProblems, formatProblems } from "./lib/whatsapp-format.ts";
 import { whyQuoteProblems } from "./lib/why-quotes.ts";
 
 type Expect = {
-  tool?: "update_search" | "show_listings" | "show_sold_comps" | "market_report" | "mls_semantic_search" | "mls_recommend" | "mls_knowledge";
+  tool?: "update_search" | "show_listings" | "show_sold_comps" | "market_report" | "mls_semantic_search" | "mls_recommend" | "mls_knowledge" | "listing_details";
   next?: NextAction["action"];
   facet?: string;
   saved?: Record<string, unknown>;
@@ -94,7 +95,8 @@ type Call =
   | { tool: "market_report"; details: MarketResult }
   | { tool: "mls_semantic_search"; params: { wishes?: string }; details: SemanticResult }
   | { tool: "mls_recommend"; params: { listing?: string }; details: RecommendResult }
-  | { tool: "mls_knowledge"; params: { question?: string }; details: KnowledgeResult };
+  | { tool: "mls_knowledge"; params: { question?: string }; details: KnowledgeResult }
+  | { tool: "listing_details"; params: { listing?: string }; details: DetailsResult };
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const openclawDir = process.env.OPENCLAW_DIR ?? join(homedir(), "Developer", "openclaw");

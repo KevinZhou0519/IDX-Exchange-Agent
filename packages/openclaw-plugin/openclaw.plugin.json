@@ -13,6 +13,7 @@
       "market_report",
       "mls_semantic_search",
       "mls_recommend",
+      "listing_details",
       "mls_knowledge"
     ]
   },

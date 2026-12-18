@@ -335,14 +335,20 @@ export async function recommend(deps: RecommendDeps, sessionKey: string, input: 
   return decline ? { ...result, ...decline } : result;
 }
 
-async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unknown, realText?: string): Promise<RecommendResult> {
+/**
+ * Which listing a tool call means: a card number the user said ("the second
+ * one") beats the model's card number; an MLS number or address is kept.
+ */
+export function listingRef(input: unknown, realText?: string): unknown {
   const fields = input && typeof input === "object" ? (input as { listing?: unknown; text?: unknown }) : {};
   const message = realText ?? (typeof fields.text === "string" ? fields.text : "");
   const said = cardNumberInMessage(message);
-  // A card number from the model gives way to the one the user said; an MLS number or address is kept.
   const sentCardNumber = typeof fields.listing !== "string" || !fields.listing.trim() || /^\d{1,2}$/.test(fields.listing.trim());
-  const ref = said !== null && sentCardNumber ? String(said) : fields.listing;
-  const found = await findTarget(deps, sessionKey, ref);
+  return said !== null && sentCardNumber ? String(said) : fields.listing;
+}
+
+async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unknown, realText?: string): Promise<RecommendResult> {
+  const found = await findTarget(deps, sessionKey, listingRef(input, realText));
   if (found.outcome === "ambiguous") {
     return {
       outcome: "ambiguous",

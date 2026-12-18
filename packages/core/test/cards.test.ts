@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CARD_INDENT, REMARKS_CHARS, formatCard, formatComps, formatPage, summarizeComps, type ListingRow, type SoldRow } from "../src/index.ts";
+import { CARD_INDENT, DETAIL_REMARKS_CHARS, REMARKS_CHARS, formatCard, formatDetails, formatComps, formatPage, summarizeComps, type ListingRow, type SoldRow } from "../src/index.ts";
 
 const listing: ListingRow = {
   L_ListingID: "L100",
@@ -151,5 +151,46 @@ describe("comps", () => {
     expect(text).toContain("1 sale");
     expect(text).toContain("$1,200,000");
     expect(formatComps(summarizeComps([]), "condos in Irvine")).toBe("No recent sales found for condos in Irvine.");
+  });
+});
+
+describe("formatDetails", () => {
+  const pad = CARD_INDENT;
+  const detail = {
+    ...listing,
+    L_Type_: "SingleFamilyResidence",
+    LotSizeSquareFeet: "8125.00",
+    StoriesTotal: 1,
+    GarageYN: "1",
+    AttachedGarageYN: "1",
+    FireplaceYN: "1",
+    L_Remarks: "Single story home. ".repeat(40),
+  };
+
+  it("shows everything we have on one listing, with a longer description", () => {
+    const text = formatDetails(detail, 2);
+    expect(text.split("\n").slice(0, 7)).toEqual([
+      "**2. 100 Example Way, Irvine 92618**",
+      `${pad}Price: $950,000 (reduced from $1,050,000)`,
+      `${pad}Basics: 3 bd · 3 ba · 1,650 sq ft · lot 8,125 sq ft`,
+      `${pad}Home: Single family · 1 story · built 1980 · attached garage`,
+      `${pad}Features: Pool · View · Fireplace`,
+      `${pad}HOA: $550/mo`,
+      `${pad}Listing: 9 days on market · 40 photos · MLS \`1000000001\``,
+    ]);
+    const about = text.split("Description: ")[1];
+    expect(about.length).toBeGreaterThan(REMARKS_CHARS + 100);
+    expect(about.length).toBeLessThanOrEqual(DETAIL_REMARKS_CHARS + 3);
+  });
+
+  it("has no number when the listing wasn't picked from the cards, and leaves out what it doesn't know", () => {
+    const bare = formatDetails(
+      { ...detail, L_Type_: "Condominium", StoriesTotal: 2, GarageYN: "", AttachedGarageYN: null, FireplaceYN: null, PoolPrivateYN: "", ViewYN: null, LotSizeSquareFeet: null, AssociationFee: "0", YearBuilt: null },
+      null,
+    );
+    expect(bare).toContain("**100 Example Way, Irvine 92618**\n");
+    expect(bare).toContain(`${pad}Home: Condo · 2 stories\n`);
+    expect(bare).not.toContain("Features:");
+    expect(bare).toContain(`${pad}HOA: No HOA\n`);
   });
 });
