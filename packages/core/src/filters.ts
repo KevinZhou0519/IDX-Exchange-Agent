@@ -102,7 +102,7 @@ export const ExtractionSchema = Type.Object({
   remove: Type.Optional(
     Type.Array(Type.Enum(FILTER_FIELDS), { description: "Filters the user wants dropped, e.g. \"forget the pool\" → [\"pool\"]" }),
   ),
-  reset: Type.Optional(Type.Boolean({ description: "true when the user starts a new search (\"start over\")" })),
+  reset: Type.Optional(Type.Boolean({ description: "true when the user starts a new search (\"start over\"). A message naming a city plus anything else (budget, beds, a description) starts a new search by itself." })),
 }, strict);
 
 export type Extraction = Static<typeof ExtractionSchema>;

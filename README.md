@@ -95,9 +95,10 @@ WhatsApp → OpenClaw Gateway → agent (Gemini) → update_search
    → saves the filters (Pasadena) like update_search → embeds "charming craftsman
      with original woodwork" (Gemini) → ranks the homes inside the filters by how
      close their descriptions are, in memory → merges in keyword hits from the same
-     nearest 50 → drops near-copies → 5 cards, each with one sentence under its
-     address ending in a quote copied from its remarks ("This home in Sampleton
-     is "steps from the sand""); nothing close enough → says so
+     nearest 50 → drops near-copies → 5 cards, each with a "Why it matched" line
+     under its address, copied in code from the description sentence that names
+     the wish (never one about schools, families or safety); nothing close
+     enough → says so
 
 "More like the second one" (or an MLS number, or an address) → mls_recommend
    → the listing the user saw as card 2 in this chat → every active home of the

@@ -96,6 +96,34 @@ describe("updateSearch", () => {
     expect(result.summary).toBe("home in Irvine, up to $1,200,000");
   });
 
+  it("a message naming a city and something else starts a new search, dropping old filters", async () => {
+    const { deps: d } = deps(200);
+    d.store.save("chat-a", {
+      sources: {},
+      wishes: "beach cottage close to the sand",
+      pool: { value: true, priority: "must" },
+      types: ["Townhouse"],
+      minBeds: 4,
+    });
+    const result = await updateSearch(d, "chat-a", {
+      text: "homes in Irvine under $1.5M",
+      attempt: 1,
+      cities: [irvine],
+      maxPrice: { value: 1_500_000, evidence: "under $1.5M" },
+    });
+    expect(result.saved).toEqual({ sources: { cities: "llm", maxPrice: "llm" }, cities: result.saved.cities, maxPrice: 1_500_000 });
+    expect(result.refined).toBe(false);
+    expect(result.next).toBeDefined(); // a filter search again, not the old description search
+  });
+
+  it("marks a change to an earlier search as refined, and a first search as not", async () => {
+    const { deps: d } = deps(200);
+    const first = await updateSearch(d, "chat-a", { text: "homes in Irvine", attempt: 1, cities: [irvine] });
+    expect(first.refined).toBe(false);
+    const next = await updateSearch(d, "chat-a", { text: "under $1.2M", attempt: 1, maxPrice: { value: 1_200_000, evidence: "under $1.2M" } });
+    expect(next.refined).toBe(true);
+  });
+
   it("fields with issues are not saved", async () => {
     const { deps: d } = deps(50);
     const result = await updateSearch(d, "chat-a", {

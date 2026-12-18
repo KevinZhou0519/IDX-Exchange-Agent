@@ -100,6 +100,14 @@ const ask = (wishes?: string, cities = [pasadena]) => ({
 });
 
 describe("semanticSearch", () => {
+  it("says so first when no description mentions the wish", async () => {
+    const { deps } = await setup();
+    const result = await semanticSearch(deps, "chat", ask("koi pond with a bamboo garden"));
+    expect(result.outcome).toBe("ok");
+    expect(result.text).toMatch(/^No listing's description clearly mentions "koi pond with a bamboo garden"; these are the closest:\n\n\*\*1\./);
+    expect(result.text).not.toMatch(/Why it matched/);
+  });
+
   it("returns the closest listings within the filters, without repeated descriptions", async () => {
     const { deps } = await setup();
     const result = await semanticSearch(deps, "chat", ask("charming craftsman bungalow with original woodwork and mountain views"));
@@ -112,12 +120,10 @@ describe("semanticSearch", () => {
     expect(ids.length).toBeLessThanOrEqual(5);
     expect(result.text).toMatch(/^\*\*1\. L1 Example Ave/);
     expect(result.instruction).toContain(KEEP_CARDS);
-    // Why it matched goes right under the address, as a sentence ending with a quote from the remarks.
-    expect(result.instruction).toMatch(/right under each card's address line.*This home in/);
-    // Plain quotes: backticks would show as code on WhatsApp.
-    expect(result.instruction).toMatch(/no backticks/i);
-    // Matches are nearest, not proof: the model must say so when the remarks don't show the wish.
-    expect(result.instruction).toMatch(/none of them shows? it/i);
+    // Why it matched: built in code, right under the address, copied from that listing's remarks.
+    const lines = result.text!.split("\n");
+    expect(lines[1]).toMatch(/^\s+Why it matched: "[^"`]*craftsman[^"`]*"$/i);
+    expect(result.instruction).toMatch(/Why it matched/);
     expect(deps.store.get("chat")?.filters.wishes).toContain("craftsman");
     // The filters searched within, so an eval can check every match against them.
     expect(result.saved?.cities?.[0].values).toEqual(["Pasadena"]);
