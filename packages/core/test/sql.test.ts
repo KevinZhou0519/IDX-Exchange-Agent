@@ -152,7 +152,7 @@ describe("similarSalesNear", () => {
   it("reads only price, size and location of sales of that type and size band in a box around the point, up to today", () => {
     const q = similarSalesNear(34, -118, 3, "Condominium", 1200, 1800);
     expect(q.sql).toBe(
-      "SELECT ClosePrice, LivingArea, Latitude, Longitude FROM california_sold WHERE Latitude BETWEEN ? AND ? AND Longitude BETWEEN ? AND ? " +
+      "SELECT ClosePrice, LivingArea, Latitude, Longitude, PoolPrivateYN, ViewYN, YearBuilt, LotSizeSquareFeet, AssociationFee FROM california_sold WHERE Latitude BETWEEN ? AND ? AND Longitude BETWEEN ? AND ? " +
         "AND PropertySubType = ? AND LivingArea BETWEEN ? AND ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
     );
     const [south, north, west, east, ...rest] = q.params as number[];

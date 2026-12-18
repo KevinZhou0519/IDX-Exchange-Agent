@@ -1,6 +1,7 @@
 // Week 8: answers knowledge questions ("What does DOM mean?", "What columns are
 // in california_sold?") with the pieces of the reference documents that cover
 // them. The model writes the answer from those pieces only and names the source.
+import { NO_HEADINGS } from "./cards.ts";
 import { checkedEmbed, type Embedder } from "./embedder.ts";
 import { DEFAULT_SEARCH, looksLikeName, searchKnowledge, type KnowledgeBase } from "./knowledge-search.ts";
 import type { KnowledgeSource } from "./knowledge-sources.ts";
@@ -38,23 +39,29 @@ function citeTitle(title: string): string {
     .replace(/ \(from the database\)$/, "");
 }
 
+/** How to say a question isn't covered: like a person helping a customer, never "the reference documents". */
+export const NOT_COVERED =
+  'Say it the way a person helping a customer would, e.g. "Sorry, I don\'t have information on <the topic>. I can explain terms like ' +
+  'escrow, days on market or list-to-close ratio, or look up homes and market numbers for you." Do not talk about documents or sources.';
+
 const ANSWER =
   "Answer the user's question using only the text in `pieces`, in plain words and a few sentences; add nothing from outside them. " +
   "Explain a term the way the pieces do, and when the user's word differs from the documents' (\"list-to-close\" vs \"sale-to-list\"), say they mean the same. " +
   "For a list of columns, give the count and the names as the pieces give them. A market summary is a dated snapshot: say its dates, " +
   "and for current numbers call market_report. Never calculate a number. " +
-  'End with one line naming where it came from, e.g. "(Source: Real Estate Data Analyst Primer, §8 Days on Market)", built from each used piece\'s `cite`. ' +
+  "Add no source line: the client doesn't need one. If they ask where it came from, name the piece's `cite`. " +
   "These are the closest pieces the documents have: searching again with other words will not find more. " +
-  "If they don't explain what the user asked about, say the reference documents don't cover it, and stop: " +
-  "never answer from memory or general knowledge, even if you know the answer. " +
-  "If your reply also answers other parts of the user's message, give one \"In short:\" line first that covers every part, then the parts in the order the user asked.";
+  `If they don't explain what the user asked about: ${NOT_COVERED} ` +
+  "Never answer it from memory or general knowledge, even if you know the answer. " +
+  "If your reply also answers other parts of the user's message, give one \"In short:\" line first that covers the parts you answered " +
+  "(leave the one you can't answer out of it), then the parts in the order the user asked, and the sorry line after them. " +
+  NO_HEADINGS;
 
-const NOT_FOUND =
-  "Tell the user the reference documents (the Data Analyst Primer, the Trestle field definitions and the database schema) don't cover that. Do not answer from memory.";
+const NOT_FOUND = `Tell the user you don't have information on that. ${NOT_COVERED} Do not answer from memory.`;
 
 const RETRY = 'Call mls_knowledge again with `question`: the user\'s question in their own words, e.g. {"question": "What does DOM mean?"}.';
 
-const UNAVAILABLE = "Tell the user the reference documents are not available right now and to try again later. Do not answer from memory.";
+const UNAVAILABLE = "Tell the user you can't look that up right now and to try again in a little while. Do not answer from memory.";
 
 /** Column names (as the database spells them) listed in the schema pieces. */
 function schemaColumns(kb: KnowledgeBase): Map<string, string> {
@@ -105,8 +112,10 @@ export async function knowledgeAnswer(deps: KnowledgeDeps, input: unknown): Prom
   }));
   if (!pieces.length) return empty("not_found", NOT_FOUND);
   const missing = undefinedFields(kb, question);
+  // Said first: the general "sorry" rule below would otherwise win for these columns.
   const notDefined = missing.length
-    ? ` ${missing.join(", ")}: the column exists in the database, but no document defines it. Say exactly that and never guess what it holds.`
+    ? `First: ${missing.join(", ")} ${missing.length === 1 ? "is a column" : "are columns"} in the database, but no document defines ` +
+      `${missing.length === 1 ? "it" : "them"}. Say that in those words, instead of the sorry line, and never guess what it holds. Then: `
     : "";
-  return { outcome: "ok", pieces, undefinedFields: missing, instruction: ANSWER + notDefined };
+  return { outcome: "ok", pieces, undefinedFields: missing, instruction: notDefined + ANSWER };
 }

@@ -1,11 +1,12 @@
 // "More like this one": finds the listing the user means, then the most
 // similar active listings by the handbook's score, and a price check against
 // similar sold homes. recommend() is the service behind the mls_recommend tool.
-import { formatCard, type ListingRow } from "./cards.ts";
+import { CARD_INDENT, KEEP_CARDS, formatCard, type ListingRow } from "./cards.ts";
 import { stripContacts } from "./embedding-text.ts";
 import { dateName, windowOf } from "./market.ts";
 import { matchCity } from "./match.ts";
 import { priceCheck, sizeBand, type PriceCheck } from "./price-check.ts";
+import { compareFeatures, featureSections, homeFeatures, type SaleFeatures } from "./price-features.ts";
 import { vectorOf, type VectorIndex } from "./rank.ts";
 import { scoreCandidate, similarBecause, withinPriceCap, type Facts, type Points } from "./recommend-score.ts";
 import { similarRemarks } from "./relevance.ts";
@@ -20,6 +21,7 @@ export type TargetRow = ListingRow & {
   L_Type_: string | null;
   LMD_MP_Latitude?: number | string | null;
   LMD_MP_Longitude?: number | string | null;
+  LotSizeSquareFeet?: number | string | null;
 };
 
 export type TargetCandidate = { address: string; city: string; mls: string };
@@ -33,7 +35,8 @@ export type TargetLookup =
 const MAX_CANDIDATES = 3;
 
 const CARD_NUMBER = /^\d{1,2}$/;
-const MLS_NUMBER = /^(?:MLS\s*#?\s*)?(\d{6,})$/i;
+// Cards print it in backticks (MLS `123456789`), so a copied number may keep them.
+const MLS_NUMBER = /^(?:MLS\s*#?\s*)?`?(\d{6,})`?$/i;
 
 const ASK = "Ask which listing they mean: its number on the last cards shown, its MLS number or its address.";
 /** Without this the model fetched a page the user never saw and picked "card 2" from it. */
@@ -190,7 +193,7 @@ const NEARBY_MILES = [1, 2, 3];
 const NEARBY_MIN_SALES = 10;
 const EARTH_RADIUS_MILES = 3958.8;
 
-type NearbySale = { ClosePrice: number; LivingArea: number; Latitude: number | string; Longitude: number | string };
+type NearbySale = SaleFeatures & { ClosePrice: number; LivingArea: number; Latitude: number | string; Longitude: number | string };
 type Point = { lat: number; lon: number };
 
 /** Straight-line distance in miles (haversine). */
@@ -250,10 +253,11 @@ export function priceCheckSentence(check: PriceCheck, address: string, city: str
         check.direction === "about"
           ? `about the same as the typical ${dollars(check.medianPerSqft)} per sq ft`
           : `about ${Math.abs(check.diffPct)}% ${check.direction} the typical ${dollars(check.medianPerSqft)} per sq ft`;
-      return (
+      const sentence =
         `Price check: ${address} is asking ${dollars(check.askingPerSqft)} per sq ft, ${compared} of ${check.sales} similar homes ` +
-        `sold ${placePhrase(check.area, city)} (${dateRange(check.from, check.to)}). ${NOT_APPRAISAL}`
-      );
+        `sold ${placePhrase(check.area, city)} (${dateRange(check.from, check.to)}).`;
+      const sections = check.features ? featureSections(check.features, check.sales) : "";
+      return sections ? `${sentence}\n\n${sections}\n\n${NOT_APPRAISAL}` : `${sentence} ${NOT_APPRAISAL}`;
     }
     case "too_few":
       return `Price check: only ${check.sales} similar ${check.sales === 1 ? "home has" : "homes have"} sold ${placePhrase(check.area, city)} in the data, too few to compare its price with.`;
@@ -281,11 +285,12 @@ async function checkPrice(deps: RecommendDeps, target: TargetRow, names: string[
       const near = away.filter((a) => a.miles <= miles).map((a) => a.sale);
       if (near.length < NEARBY_MIN_SALES) continue;
       const check = priceCheck({ price, sqft }, near, window);
-      if (check.outcome === "ok") return { ...check, area: { miles, city } };
+      if (check.outcome === "ok") return { ...check, area: { miles, city }, features: compareFeatures(homeFeatures(target), near) };
     }
   }
-  const inCity = await deps.db.query<{ ClosePrice: number; LivingArea: number }>(similarSales(names, target.L_Type_, min, max));
+  const inCity = await deps.db.query<SaleFeatures & { ClosePrice: number; LivingArea: number }>(similarSales(names, target.L_Type_, min, max));
   const check = priceCheck({ price, sqft }, inCity, window);
+  if (check.outcome === "ok") return { ...check, area: { city }, features: compareFeatures(homeFeatures(target), inCity) };
   return check.outcome === "missing" ? check : { ...check, area: { city } };
 }
 
@@ -330,14 +335,20 @@ export async function recommend(deps: RecommendDeps, sessionKey: string, input: 
   return decline ? { ...result, ...decline } : result;
 }
 
-async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unknown, realText?: string): Promise<RecommendResult> {
+/**
+ * Which listing a tool call means: a card number the user said ("the second
+ * one") beats the model's card number; an MLS number or address is kept.
+ */
+export function listingRef(input: unknown, realText?: string): unknown {
   const fields = input && typeof input === "object" ? (input as { listing?: unknown; text?: unknown }) : {};
   const message = realText ?? (typeof fields.text === "string" ? fields.text : "");
   const said = cardNumberInMessage(message);
-  // A card number from the model gives way to the one the user said; an MLS number or address is kept.
   const sentCardNumber = typeof fields.listing !== "string" || !fields.listing.trim() || /^\d{1,2}$/.test(fields.listing.trim());
-  const ref = said !== null && sentCardNumber ? String(said) : fields.listing;
-  const found = await findTarget(deps, sessionKey, ref);
+  return said !== null && sentCardNumber ? String(said) : fields.listing;
+}
+
+async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unknown, realText?: string): Promise<RecommendResult> {
+  const found = await findTarget(deps, sessionKey, listingRef(input, realText));
   if (found.outcome === "ambiguous") {
     return {
       outcome: "ambiguous",
@@ -370,7 +381,7 @@ async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unkn
     const because = similarBecause(targetFacts, facts, points);
     matches.push({
       listingId: row.L_ListingID,
-      card: `${formatCard(card, matches.length + 1)}\n   Similar because: ${because.join(", ") || "the closest available"}`,
+      card: `${formatCard(card, matches.length + 1)}\n${CARD_INDENT}Similar because: ${because.join(", ") || "the closest available"}`,
       remarks: remarks.slice(0, MATCH_REMARKS_CHARS),
       points,
       because,
@@ -406,7 +417,7 @@ async function recommendFor(deps: RecommendDeps, sessionKey: string, input: unkn
     priceCheckText: checkText,
     factsOnly,
     instruction: [
-      `Start with one line: "Homes like ${address}:". Then send \`text\` exactly as it is, with each card's "Similar because" line.`,
+      `Start with one line: "Homes like ${address}:". Then send \`text\` exactly as it is, with each card's "Similar because" line. ${KEEP_CARDS}`,
       ...notes,
       "You may add under a card one short phrase copied exactly from that listing's `remarks` that shows what it shares with " +
         `${address}. Never quote remarks about who lives nearby, families or kids, safety, schools or places of worship.`,

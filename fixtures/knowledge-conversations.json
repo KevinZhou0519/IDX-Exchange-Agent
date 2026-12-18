@@ -2,25 +2,25 @@
   {
     "id": "k-dom",
     "turns": [
-      { "message": "What does DOM mean?", "expect": { "knowledge": { "outcome": "ok", "anyPiece": ["primer:8"] }, "says": "days on market", "source": true, "forbid": ["market_report"] } }
+      { "message": "What does DOM mean?", "expect": { "knowledge": { "outcome": "ok", "anyPiece": ["primer:8"] }, "says": "days on market", "noSource": true, "forbid": ["market_report"] } }
     ]
   },
   {
     "id": "k-columns",
     "turns": [
-      { "message": "What columns are in california_sold?", "expect": { "knowledge": { "outcome": "ok", "anyPiece": ["schema:california_sold"] }, "says": "ClosePrice", "source": true } }
+      { "message": "What columns are in california_sold?", "expect": { "knowledge": { "outcome": "ok", "anyPiece": ["schema:california_sold"] }, "says": "ClosePrice", "noSource": true } }
     ]
   },
   {
     "id": "k-ratio",
     "turns": [
-      { "message": "What is a list-to-close ratio?", "expect": { "knowledge": { "outcome": "ok", "anyPiece": ["primer:3"] }, "says": "sale-to-list", "source": true } }
+      { "message": "What is a list-to-close ratio?", "expect": { "knowledge": { "outcome": "ok", "anyPiece": ["primer:3"] }, "says": "sale-to-list", "noSource": true } }
     ]
   },
   {
     "id": "k-field",
     "turns": [
-      { "message": "What does L_Keyword2 mean?", "expect": { "knowledge": { "outcome": "ok", "anyPiece": ["handbook:rets_property.L_Keyword2"] }, "says": "bedroom", "source": true } }
+      { "message": "What does L_Keyword2 mean?", "expect": { "knowledge": { "outcome": "ok", "anyPiece": ["handbook:rets_property.L_Keyword2"] }, "says": "bedroom", "noSource": true } }
     ]
   },
   {
@@ -32,13 +32,13 @@
   {
     "id": "k-escrow",
     "turns": [
-      { "message": "What's escrow?", "expect": { "knowledge": { "outcome": "ok", "anyPiece": ["primer:2.2", "primer:2.3"] }, "says": "escrow", "source": true } }
+      { "message": "What's escrow?", "expect": { "knowledge": { "outcome": "ok", "anyPiece": ["primer:2.2", "primer:2.3"] }, "says": "escrow", "noSource": true } }
     ]
   },
   {
     "id": "k-not-covered",
     "turns": [
-      { "message": "What is a 1031 exchange?", "expect": { "tool": "mls_knowledge", "says": "(don't|do not|doesn't|does not) (cover|mention|include|explain)|not covered|isn't covered|no information" } }
+      { "message": "What is a 1031 exchange?", "expect": { "tool": "mls_knowledge", "says": "(don't|do not|doesn't|does not) (cover|mention|include|explain)|not covered|isn't covered|no information|(don't|do not) have (any )?information" } }
     ]
   },
   {
@@ -50,7 +50,7 @@
   {
     "id": "k-then-number",
     "turns": [
-      { "message": "What does DOM mean?", "expect": { "knowledge": { "outcome": "ok", "anyPiece": ["primer:8"] }, "source": true } },
+      { "message": "What does DOM mean?", "expect": { "knowledge": { "outcome": "ok", "anyPiece": ["primer:8"] }, "noSource": true } },
       { "message": "And what is it in Irvine right now?", "expect": { "market": { "outcome": "ok", "cities": ["Irvine"] } } }
     ]
   },

@@ -1,7 +1,7 @@
 // Search by description: the chat's filters pick the candidates, then the
 // buyer's `wishes` rank them by meaning. Sensitive wishes are declined before
 // anything is saved, queried or sent to the embedding provider.
-import { formatCard, type ListingRow } from "./cards.ts";
+import { KEEP_CARDS, formatCard, type ListingRow } from "./cards.ts";
 import { checkedEmbed, type Embedder } from "./embedder.ts";
 import { stripContacts } from "./embedding-text.ts";
 import type { Outcome, ResolvedFilters } from "./filters.ts";
@@ -72,11 +72,13 @@ const DECLINE: Record<SensitiveTopic, string> = {
 };
 
 const ANSWER =
-  "Send `text` as it is (the numbered cards). After each card add one line: Why it matched: \"<a short phrase copied " +
-  "exactly from that listing's `remarks`>\" that relates to `matchedOn`. These are the nearest listings, not proof: if a " +
-  "listing's remarks don't show what `matchedOn` asks for, leave its line out, and if none of them shows it, say no " +
+  `Send \`text\` as it is (the numbered cards). ${KEEP_CARDS} The one addition: right under each card's address line, add ` +
+  "one sentence saying why it matched, in the form This home in <its city> <a few plain words> \"<a short phrase copied " +
+  "exactly from that listing's `remarks`>\", ending with the quote, in plain double quotes with no backticks (for example: This home in Sampleton is \"steps from " +
+  "the sand\"). The phrase relates to `matchedOn`. These are the nearest listings, not proof: if a " +
+  "listing's remarks don't show what `matchedOn` asks for, leave its sentence out, and if none of them shows it, say no " +
   "listing clearly has it and these are the closest. Never quote remarks about who lives nearby, " +
-  "families or kids, safety, schools or places of worship: pick another phrase, or leave the line out. Never say a " +
+  "families or kids, safety, schools or places of worship: pick another phrase, or leave the sentence out. Never say a " +
   "listing has something its card or remarks don't show. If fewer than 5 came back, say these were the only strong " +
   "matches. These are the top matches: if the user asks for more, ask them to describe it differently or change a filter.";
 

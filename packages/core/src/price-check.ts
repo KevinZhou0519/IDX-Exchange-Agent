@@ -3,6 +3,7 @@
 // whole city). Market data, not an appraisal.
 import { FLAT_PCT } from "./market.ts";
 import { median } from "./median.ts";
+import type { FeatureComparison } from "./price-features.ts";
 
 /** Fewer similar sales than this is too few to compare against. */
 export const MIN_PRICE_CHECK_SALES = 5;
@@ -22,6 +23,8 @@ export type PriceCheck =
       from: string;
       to: string;
       area?: PriceCheckArea;
+      /** How its recorded features compare with the same sold homes. */
+      features?: FeatureComparison;
     }
   | { outcome: "too_few"; sales: number; area?: PriceCheckArea }
   | { outcome: "missing"; field: "size" | "price" | "type" | "city" };

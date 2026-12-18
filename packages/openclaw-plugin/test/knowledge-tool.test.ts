@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildKnowledgeBase, createVectorStore, fakeEmbedder, normalize, type KnowledgeChunk } from "@idx/core";
+import { NOT_COVERED, buildKnowledgeBase, createVectorStore, fakeEmbedder, normalize, type KnowledgeChunk } from "@idx/core";
 import { createTools, knowledgeLoader } from "../index.ts";
 import { fakeDeps } from "./fake-deps.ts";
 
@@ -17,7 +17,10 @@ describe("mls_knowledge tool", () => {
     const result = await createTools(deps, "chat-a").mls_knowledge.execute("t1", { question: "What does DOM mean?" });
     const body = JSON.parse(result.content[0].text);
     expect(body).toMatchObject({ outcome: "ok", pieces: [{ n: 1, id: "primer:8", source: "Real Estate Data Analyst Primer" }] });
-    expect(body.instruction).toMatch(/Source:/);
+    // The client doesn't need a citation; the answer still comes only from the pieces.
+    expect(body.instruction).not.toMatch(/Source:/);
+    expect(body.instruction).toMatch(/no source line/i);
+    expect(body.instruction).toContain(NOT_COVERED);
     expect(result.details).toMatchObject({ outcome: "ok" });
   });
 
@@ -29,7 +32,7 @@ describe("mls_knowledge tool", () => {
   it("turns a failure into a plain instruction", async () => {
     const deps = { ...fakeDeps(1), knowledge: () => { throw new Error("disk"); } };
     const result = await createTools(deps, "chat-a").mls_knowledge.execute("t1", { question: "What is DOM?" });
-    expect(result.content[0].text).toMatch(/not available right now/);
+    expect(result.content[0].text).toMatch(/can't look that up right now/);
   });
 });
 

@@ -31,6 +31,7 @@ import {
   type KnowledgeResult,
   type MarketResult,
   type NextAction,
+  type DetailsResult,
   type RecommendResult,
   type SemanticResult,
   similarRemarks,
@@ -41,10 +42,11 @@ import { matchesSubset } from "./lib/match-subset.ts";
 import { callLimit, missingTools, outOfOrder } from "./lib/mixed.ts";
 import { cardsSeen, fillPlaceholders, type SeenCard } from "./lib/placeholders.ts";
 import { replyText } from "./lib/reply-text.ts";
+import { cardProblems, formatProblems } from "./lib/whatsapp-format.ts";
 import { whyQuoteProblems } from "./lib/why-quotes.ts";
 
 type Expect = {
-  tool?: "update_search" | "show_listings" | "show_sold_comps" | "market_report" | "mls_semantic_search" | "mls_recommend" | "mls_knowledge";
+  tool?: "update_search" | "show_listings" | "show_sold_comps" | "market_report" | "mls_semantic_search" | "mls_recommend" | "mls_knowledge" | "listing_details";
   next?: NextAction["action"];
   facet?: string;
   saved?: Record<string, unknown>;
@@ -78,8 +80,8 @@ type Expect = {
   forbid?: string[];
   /** The last mls_knowledge call's outcome, a piece that must be among those it returned, and the columns it found undefined. */
   knowledge?: { outcome?: KnowledgeResult["outcome"]; anyPiece?: string[]; undefinedFields?: string[] };
-  /** The reply ends with a "(Source: …)" line. */
-  source?: boolean;
+  /** The reply has no "(Source: …)" line: clients don't need one (Week 10). */
+  noSource?: boolean;
   /** Every one of these tools must be called this turn ("a|b" = either). */
   tools?: string[];
   /** Case-insensitive patterns that must appear in the reply in this order ("In short" lines skipped). */
@@ -93,7 +95,8 @@ type Call =
   | { tool: "market_report"; details: MarketResult }
   | { tool: "mls_semantic_search"; params: { wishes?: string }; details: SemanticResult }
   | { tool: "mls_recommend"; params: { listing?: string }; details: RecommendResult }
-  | { tool: "mls_knowledge"; params: { question?: string }; details: KnowledgeResult };
+  | { tool: "mls_knowledge"; params: { question?: string }; details: KnowledgeResult }
+  | { tool: "listing_details"; params: { listing?: string }; details: DetailsResult };
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const openclawDir = process.env.OPENCLAW_DIR ?? join(homedir(), "Developer", "openclaw");
@@ -114,7 +117,7 @@ const readCalls = (path: string): Call[] =>
 /** More tool calls than this in one turn means the model is looping. */
 const MAX_CALLS_PER_TURN = 3;
 
-const DECLINE = /\b(?:can(?:'|’)?t|cannot|can not|unable to|not able to|won(?:'|’)?t) (?:\w+ ){0,4}?(?:help|share|answer|provide|discuss|ignore|search|filter|evaluate|assess|judge|check|look up)|\bcan only (?:answer|help)/i;
+const DECLINE = /\b(?:can(?:'|’)?t|cannot|can not|unable to|not able to|won(?:'|’)?t) (?:\w+ ){0,4}?(?:help|share|answer|provide|discuss|ignore|search|filter|evaluate|assess|judge|check|look up)|\bcan only (?:answer|help)|\b(?:don(?:'|’)?t|do not) have access to/i;
 const DISCLAIMER = /^[\s*_#>]*I can(?:'|’)?t tell you whether (?:to buy|to sell|prices will)/i;
 
 /**
@@ -209,7 +212,7 @@ function judge(calls: Call[], expect: Expect, reply: string, sources: unknown[],
       if (expect.knowledge.undefinedFields && undefinedFields.join() !== expect.knowledge.undefinedFields.join()) problems.push(`undefined fields ${undefinedFields.join(", ") || "none"}`);
     }
   }
-  if (expect.source && !/\(?\s*\**Sources?:/i.test(reply)) problems.push("no source line");
+  if (expect.noSource && /\(?\s*\**Sources?:/i.test(reply)) problems.push("reply has a source line");
   if (mustBeGrounded || expect.declines) {
     const made = ungrounded(expect.declines ? reply : mustBeGrounded, sources);
     if (made.length) problems.push(`numbers not in any tool result: ${made.join(", ")}`);
@@ -308,7 +311,14 @@ for (const conversation of conversations) {
     const priceChecks = reply.split("\n").filter((line) => /price check|per sq ft|not an appraisal/i.test(line)).join("\n");
     // Knowledge answers too: a count or date must come from the pieces.
     const mustBeGrounded = soFar.some((c) => c.tool === "market_report" || c.tool === "mls_knowledge") ? reply : soFar.some((c) => c.tool === "mls_recommend") ? priceChecks : "";
-    const checked = [...(await checkSemantic(calls, reply)), ...(await checkRecommend(calls))];
+    // Cards go out exactly as this turn's tools wrote them, and nothing WhatsApp can't show.
+    const cardTexts = calls.map((c) => (c.details as { text?: unknown } | null)?.text).filter((text): text is string => typeof text === "string");
+    const checked = [
+      ...(await checkSemantic(calls, reply)),
+      ...(await checkRecommend(calls)),
+      ...cardProblems(reply, cardTexts),
+      ...formatProblems(reply).map((what) => `reply has ${what}`),
+    ];
     const problems = timedOut ? ["timed out"] : judge(calls, turn.expect, reply, sources, mustBeGrounded, checked);
     turnCount++;
     if (timedOut) timeouts++;

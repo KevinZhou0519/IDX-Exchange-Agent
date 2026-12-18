@@ -106,7 +106,9 @@ user you could not process it and ask them to rephrase.
 ## 3. Act on `next`
 
 - **`show`**: send `text` exactly as the tool returned it (it already contains
-  the cards). Then offer: "more" for the next 5, or what similar homes sold for.
+  the cards): keep each card's bold number-and-address line, its labeled
+  lines and its line breaks; no bullets, merged lines or headings. Then offer:
+  "more" for the next 5, or what similar homes sold for.
 - **`ask`**: tell the user how many homes match (`total`) and ask **one**
   question about `facet`, listing the `options` with their numbers, e.g. "208
   homes left: Condominium (163), Townhouse (26), SingleFamilyResidence (12).

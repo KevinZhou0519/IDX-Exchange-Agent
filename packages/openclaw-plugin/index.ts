@@ -9,6 +9,8 @@ import { Type } from "typebox";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import {
   ExtractionSchema,
+  KEEP_CARDS,
+  listingDetails,
   MAX_CITIES,
   PAGE_SIZE,
   buildKnowledgeBase,
@@ -101,6 +103,13 @@ const RecommendSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const DETAILS_DESCRIPTION = [
+  "Everything we have on one listing (\"tell me more about the second one\", \"details on MLS# 123456789\", \"what's the HOA on 12 Example Ln?\"):",
+  "price, beds, baths, size, lot, home type, stories, garage, pool, view, fireplace, HOA and a longer description.",
+  "Put in `listing` the card number shown, its MLS# or its address.",
+  "Not for homes like it or whether it's priced fairly (mls_recommend), and not for a new search (update_search).",
+].join(" ");
+
 const KNOWLEDGE_DESCRIPTION = [
   "Looks up the reference documents (the Real Estate Data Analyst Primer, Trestle's RESO field definitions, the database schema,",
   "the handbook's field table and dated market summaries) and returns the pieces that answer a knowledge question:",
@@ -117,7 +126,7 @@ const KnowledgeSchema = Type.Object(
 
 const KNOWLEDGE_UNAVAILABLE = {
   outcome: "unavailable",
-  instruction: "Tell the user the reference documents are not available right now and to try again later. Do not answer from memory.",
+  instruction: "Tell the user you can't look that up right now and to try again in a little while. Do not answer from memory.",
 } as const;
 
 export type PluginDeps = SemanticDeps & Pick<KnowledgeDeps, "knowledge">;
@@ -141,7 +150,7 @@ export function nextInstruction(next: NextAction | undefined): string | undefine
   switch (next?.action) {
     case "show":
       // Names the paging tool: in Code Mode the model finds tools by keyword, and "search" or "mls" can miss show_listings.
-      return 'Send `text` to the user exactly as it is, then offer "more" or recent sales. When the user says "more", call `show_listings` with page 2.';
+      return `Send \`text\` to the user exactly as it is. ${KEEP_CARDS} Then offer "more" or recent sales. When the user says "more", call \`show_listings\` with page 2.`;
     case "ask":
       return `Ask the user one question about ${FACET_WORDS[next.facet]} using \`options\` and \`total\` (every number you need is there). Do not call show_listings until they answer or ask for listings.`;
     case "relax":
@@ -169,7 +178,9 @@ const NO_SESSION = {
 
 const UNAVAILABLE = {
   error: "search_unavailable",
-  instruction: "Tell the user the home data is temporarily unavailable and to try again in a moment. Do not retry now.",
+  instruction:
+    "Say kindly, starting with \"Sorry\", that the home data is temporarily unavailable and to try again in a minute; meanwhile you can still explain " +
+    "terms like escrow or days on market. Do not retry now.",
 } as const;
 
 /** Runs a tool body, turning a missing session or a database failure into a plain instruction. */
@@ -269,9 +280,9 @@ export function createTools(deps: PluginDeps, sessionKey: string | undefined, me
         // Code Mode hands the model `details`, not `content`, so the cards go in both.
         const lastPage = total > 0 && params.page * PAGE_SIZE >= total;
         const instruction = lastPage
-          ? `All ${total} results have now been shown. If the user asks for more, tell them that was all and offer to change the search; do not call show_sold_comps unless they ask about sold homes.`
+          ? `Send \`text\` exactly as it is. ${KEEP_CARDS} All ${total} results have now been shown. If the user asks for more, tell them that was all and offer to change the search; do not call show_sold_comps unless they ask about sold homes.`
           : total > 0
-            ? `Send \`text\` exactly as it is: one page per request. Only when the user asks for more again, call \`show_listings\` with page ${params.page + 1}.`
+            ? `Send \`text\` exactly as it is: one page per request. ${KEEP_CARDS} Only when the user asks for more again, call \`show_listings\` with page ${params.page + 1}.`
             : undefined;
         const details = { total, page: params.page, text, instruction };
         logForEval("show_listings", key, params, details);
@@ -348,6 +359,20 @@ export function createTools(deps: PluginDeps, sessionKey: string | undefined, me
         });
       },
     },
+    listing_details: {
+      name: "listing_details",
+      label: "Listing details",
+      description: DETAILS_DESCRIPTION,
+      parameters: RecommendSchema,
+      async execute(_toolCallId: string, params: { listing: string; text: string }) {
+        return guarded(sessionKey, async (key) => {
+          // Code Mode does not enforce the schema; listingDetails() checks the input itself.
+          const result = await listingDetails(deps, key, params, messages?.latest(key));
+          logForEval("listing_details", key, params, result);
+          return textResult(JSON.stringify(result), result);
+        });
+      },
+    },
     mls_knowledge: {
       name: "mls_knowledge",
       label: "Reference documents",
@@ -370,7 +395,7 @@ export function createTools(deps: PluginDeps, sessionKey: string | undefined, me
 }
 
 export type IdxTools = ReturnType<typeof createTools>;
-const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend", "mls_knowledge"] as const;
+const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend", "mls_knowledge", "listing_details"] as const;
 
 /**
  * Loads the listing vectors the first time a search by description needs them,

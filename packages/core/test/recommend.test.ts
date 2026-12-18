@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CARD_INDENT,
   cardNumberInMessage,
   milesBetween,
   createMemoryStore,
@@ -53,7 +54,7 @@ const window = { first: "2026-03-18", last: "2026-09-17" };
 const SALES = [500, 490, 510, 500, 505].map((perSqft) => ({ ClosePrice: perSqft * 1500, LivingArea: 1500, CloseDate: "2026-06-01" }));
 
 type NearbySale = { ClosePrice: number; LivingArea: number; Latitude: number; Longitude: number };
-function setup(listings: Listing[], { vectors = true, nearbySales = [] as NearbySale[] } = {}) {
+function setup(listings: Listing[], { vectors = true, nearbySales = [] as NearbySale[], sales = SALES as object[] } = {}) {
   const queries: Sql[] = [];
   const db: Db = {
     async query<T>(q: Sql) {
@@ -68,7 +69,7 @@ function setup(listings: Listing[], { vectors = true, nearbySales = [] as Nearby
       if (q.sql.includes("WHERE L_ListingID IN")) return listings.filter((l) => q.params.includes(l.L_ListingID)) as T[];
       if (q.sql.includes("FROM california_sold") && q.sql.includes("MIN(CloseDate)")) return [window] as T[];
       if (q.sql.includes("Latitude BETWEEN")) return nearbySales as T[];
-      if (q.sql.includes("FROM california_sold")) return SALES as T[];
+      if (q.sql.includes("FROM california_sold")) return sales as T[];
       throw new Error(`unexpected query: ${q.sql}`);
     },
     close: async () => {},
@@ -96,7 +97,9 @@ describe("recommend", () => {
     expect(ids(result)).toEqual(["A1", "A4", "A2", "A3"]);
     expect(result.matches![0].points).toEqual({ price: 20, beds: 15, city: 15, sqft: 10, description: 40, total: 100 });
     expect(result.matches![0].because).toEqual(["same city", "3 beds", "price within 4%", "size within 300 sq ft", "similar description"]);
-    expect(result.text).toMatch(/^1\. A1 Example Ave/);
+    expect(result.text).toMatch(/^\*\*1\. A1 Example Ave/);
+    // Indented like the card's other lines, so WhatsApp keeps it under the card.
+    expect(result.matches![0].card).toContain(`\n${CARD_INDENT}Similar because: same city, 3 beds`);
   });
 
   it("breaks a tie in total points by description points", async () => {
@@ -186,6 +189,16 @@ describe("recommend", () => {
     );
   });
 
+  it("compares the features of the same sold homes, measured facts only", async () => {
+    const plain = SALES.map((s) => ({ ...s, PoolPrivateYN: "", ViewYN: "", YearBuilt: 1990, LotSizeSquareFeet: 5000, AssociationFee: 0 }));
+    const target = { ...TARGET, L_SystemPrice: 795_000, PoolPrivateYN: "1", YearBuilt: 1975, AssociationFee: 0 };
+    const { deps } = setup([target, home("K1")], { sales: plain });
+    const result = await recommend(deps, "chat", { listing: "1" });
+    expect(result.priceCheckText).toContain("Advantages, compared with those 5 homes:\n• Private pool: none of the 5 had one");
+    expect(result.priceCheckText).toContain("Disadvantages:\n• Older: built 1975; typical was 1990");
+    expect(result.priceCheckText).toMatch(/This is market data, not an appraisal\.$/);
+  });
+
   it("uses every spelling of the target's city, for the price check and for same-city points", async () => {
     const target = { ...TARGET, L_City: "29 Palms" };
     const { deps, queries } = setup([target, home("L1", { L_City: "Twentynine Palms" })]);
@@ -224,6 +237,17 @@ describe("priceCheckSentence", () => {
     expect(priceCheckSentence({ ...ok, direction: "about" }, "12 Example Ln", "Sampleton")).toBe(
       "Price check: 12 Example Ln is asking $501 per sq ft, about the same as the typical $500 per sq ft of 12 similar homes " +
         "sold in Sampleton (December 1, 2025 – March 3, 2026). This is market data, not an appraisal.",
+    );
+  });
+
+  it("adds the advantages and disadvantages before the appraisal note", () => {
+    const features = { advantages: ["Private pool: none of the 12 had one"], disadvantages: ["Higher HOA: $399/mo; typical was $190/mo"] };
+    expect(priceCheckSentence({ ...ok, direction: "about", features }, "12 Example Ln", "Sampleton")).toBe(
+      "Price check: 12 Example Ln is asking $501 per sq ft, about the same as the typical $500 per sq ft of 12 similar homes " +
+        "sold in Sampleton (December 1, 2025 – March 3, 2026).\n\n" +
+        "Advantages, compared with those 12 homes:\n• Private pool: none of the 12 had one\n\n" +
+        "Disadvantages:\n• Higher HOA: $399/mo; typical was $190/mo\n\n" +
+        "This is market data, not an appraisal.",
     );
   });
 

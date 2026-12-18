@@ -1,6 +1,7 @@
 // The market math: cleans a city's sales and turns them into a report of
 // aggregates only. The model quotes these numbers; it never computes its own.
 // marketReport() is the service behind the market_report tool.
+import { NO_HEADINGS } from "./cards.ts";
 import type { Db } from "./db.ts";
 import { activeByType, citySales, dataWindow, type MarketSaleRow } from "./market-sql.ts";
 import { matchCity } from "./match.ts";
@@ -246,7 +247,8 @@ const ANSWER =
   "starting \"In short:\". Then short bullets in plain words (\"buyers paid about 98% of the asking price\", \"homes took about " +
   "24 days to sell\"). Supply: \"<activeListings> homes are for sale now. At the current pace of about <salesPerMonth> " +
   "sales a month, it would take about <monthsOfSupply> months to sell them all.\" Any follow-up question last. " +
-  "If your reply also answers other parts of the user's message, give one \"In short:\" line first that covers every part, then the parts in the order the user asked.";
+  "If your reply also answers other parts of the user's message, give one \"In short:\" line first that covers every part, then the parts in the order the user asked. " +
+  NO_HEADINGS;
 
 const refuse = (outcome: "needs_city" | "needs_retry" | "too_many", instruction: string): MarketResult => ({
   outcome,

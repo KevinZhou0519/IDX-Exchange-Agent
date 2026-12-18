@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildKnowledgeBase, fakeEmbedder, knowledgeAnswer, type Embedder, type KnowledgeChunk, type KnowledgeSource, type VectorIndex } from "../src/index.ts";
+import { NOT_COVERED, NO_HEADINGS, buildKnowledgeBase, fakeEmbedder, knowledgeAnswer, type Embedder, type KnowledgeChunk, type KnowledgeSource, type VectorIndex } from "../src/index.ts";
 
 const chunk = (id: string, source: KnowledgeSource, text: string, names: string[] = []): KnowledgeChunk => ({
   id,
@@ -60,6 +60,7 @@ describe("knowledgeAnswer", () => {
     expect(result.instruction).toMatch(/searching again .* will not find more/i);
     expect(result.instruction).toMatch(/even if you know/i);
     expect(result.instruction).toMatch(/other parts of the user's message.*one "In short:" line first/i);
+    expect(result.instruction).toContain(NO_HEADINGS);
   });
 
   it("names a column that exists but that no document defines", async () => {
@@ -67,12 +68,17 @@ describe("knowledgeAnswer", () => {
     expect(result.undefinedFields).toEqual(["Q_Mystery7"]);
     expect(result.pieces[0].id).toBe("schema:homes");
     expect(result.instruction).toMatch(/Q_Mystery7.*no document defines/);
+    // Said before the general rules, so the model doesn't answer with the plain "Sorry, I don't have information".
+    expect(result.instruction).toMatch(/^First: Q_Mystery7 is a column in the database/);
+    expect(result.instruction).toContain("instead of the sorry line");
   });
 
   it("says when nothing matches", async () => {
     const result = await knowledgeAnswer(deps(), { question: "zzz qqq" });
     expect(result).toMatchObject({ outcome: "not_found", pieces: [] });
-    expect(result.instruction).toMatch(/don't cover/);
+    // Said like a person at a counter, never "the reference documents".
+    expect(result.instruction).toContain(NOT_COVERED);
+    expect(result.instruction).not.toMatch(/reference documents/i);
   });
 
   it("asks for the question again when it is missing", async () => {

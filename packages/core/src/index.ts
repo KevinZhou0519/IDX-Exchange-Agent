@@ -33,3 +33,5 @@ export * from "./knowledge-index.ts";
 export * from "./knowledge-search.ts";
 export * from "./retrieval-score.ts";
 export * from "./knowledge.ts";
+export * from "./price-features.ts";
+export * from "./details.ts";

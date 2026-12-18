@@ -19,8 +19,8 @@ WhatsApp; the agent answers from California MLS data: active listings
 | 7 | Recommendation engine | Done |
 | 8 | RAG over MLS field definitions | Done |
 | 9 | Multi-agent orchestration (coordinator) | Done |
-| 10 | WhatsApp communication layer | Next |
-| 11 | Email agents with approval guardrails | |
+| 10 | WhatsApp communication layer | Done |
+| 11 | Email agents with approval guardrails | Next |
 | 12 | Capstone demo | |
 
 ## How it works (short version)
@@ -40,8 +40,9 @@ WhatsApp → OpenClaw Gateway → agent (Gemini) → update_search
    → saves the filters (Pasadena) like update_search → embeds "charming craftsman
      with original woodwork" (Gemini) → ranks the homes inside the filters by how
      close their descriptions are, in memory → merges in keyword hits from the same
-     nearest 50 → drops near-copies → 5 cards, each with a "Why it matched" quote
-     copied from its remarks; nothing close enough → says so
+     nearest 50 → drops near-copies → 5 cards, each with one sentence under its
+     address ending in a quote copied from its remarks ("This home in Sampleton
+     is "steps from the sand""); nothing close enough → says so
 
 "More like the second one" (or an MLS number, or an address) → mls_recommend
    → the listing the user saw as card 2 in this chat → every active home of the
@@ -49,13 +50,20 @@ WhatsApp → OpenClaw Gateway → agent (Gemini) → update_search
      size, and how alike the descriptions read (the stored vectors, no API call)
    → 5 matches, each with "Similar because: …" → a price check: asking $/sq ft
      against similar homes sold within 1–3 miles (or the city), never called
-     a good or bad deal
+     a good or bad deal; Advantages / Disadvantages against those same sold
+     homes (pool, view, age, lot, HOA, by fixed rules; an empty side is left out)
+
+"Tell me more about the second one" → listing_details
+   → the same listing lookup as mls_recommend → price, beds, baths, size, lot,
+     home type, stories, garage, pool, view, fireplace, HOA, a longer description
+   → offers a price check or homes like it
 
 "What does DOM mean?" / "What columns are in california_sold?" → mls_knowledge
    → the 4 best pieces of the reference documents (Data Analyst Primer, Trestle
      field definitions, the handbook's field table, the table schemas, dated
      market summaries): an exact field or table name first, else keywords and
-     vectors together → answered from those pieces only, with a source line;
+     vectors together → answered from those pieces only (no source line);
+     not covered → "Sorry, I don't have information on …" plus what it can do;
      a column no document defines is said to be undefined, never guessed;
      "what's the DOM in Irvine?" still goes to market_report
 
@@ -63,7 +71,21 @@ WhatsApp → OpenClaw Gateway → agent (Gemini) → update_search
    → the coordinator skill: the main agent calls every tool the parts need in
      one turn (here update_search and market_report; no sub-agents)
    → one reply: an "In short:" line, then each part in the order asked
-   → a part it can't do (the weather, sending email, its own SQL) gets one line
+   → a part it can't do (the weather, booking tours, its own SQL) gets one line,
+     always with what it can do instead
+
+On WhatsApp, every card reads the same way:
+
+   **2. 12 Example Lane, Sampleton 90000**
+      Price: $1,350,000
+      Basics: 3 bd · 2 ba · 1,200 sq ft
+      Details: Built 1979 · Pool · No HOA
+      Listing: 12 days on market · 30 photos · MLS `123456789`
+      Description: "Single-story home on a large lot…"
+
+(the indent is no-break spaces, which WhatsApp keeps; the MLS number is in
+backticks so WhatsApp doesn't turn it into a phone link; replies use bold
+labels, never # headings or tables)
 ```
 
 ## Running it locally
@@ -151,7 +173,7 @@ packages/
                            document pieces, their search and the knowledge answer
   openclaw-plugin/         OpenClaw adapter: update_search, show_listings,
                            show_sold_comps, market_report, mls_semantic_search,
-                           mls_recommend and mls_knowledge tools + the
+                           mls_recommend, listing_details and mls_knowledge tools + the
                            property-search, market-stats, semantic-search,
                            recommend, knowledge and coordinator skills
 fixtures/
@@ -181,7 +203,8 @@ scripts/
   eval-llm.ts              score the real agent on single messages
   eval-conversation.ts     score the real agent on whole conversations
   lib/                     eval helpers (reply text, subset match, number grounding,
-                           "Why it matched" quote checks, card placeholders,
+                           why-it-matched quote checks, WhatsApp card and
+                           heading checks, card placeholders,
                            expected tools and section order for mixed messages)
 .env.example               environment variables the agent needs
 ```
@@ -208,7 +231,7 @@ Requires Node 24.16+ and an OpenClaw checkout at `~/Developer/openclaw`
 | `corepack pnpm eval:recommend` | Same, for "more like this one": also checks every match is the same type, never the listing itself or a relisting of it, and that price-check numbers come from the data |
 | `corepack pnpm knowledge` | Build the document pieces from the reference PDFs, the schema and market summaries into `~/.openclaw/idx-agent/knowledge/chunks.json` |
 | `corepack pnpm embed:knowledge` | Embed new or changed pieces, never the handbook's (needs `GEMINI_API_KEY`; `--dry-run` shows the count first) |
-| `corepack pnpm eval:knowledge` | Same, for knowledge questions: also checks the right pieces were found, a source line is given, undefined columns are said to be undefined, numbers go to `market_report`, and questions about the agent itself are declined |
+| `corepack pnpm eval:knowledge` | Same, for knowledge questions: also checks the right pieces were found, no source line is given, undefined columns are said to be undefined, numbers go to `market_report`, and questions about the agent itself are declined |
 | `corepack pnpm eval:coordinator` | Same, for messages that need several tools: also checks every expected tool was called, the "In short:" line comes first and the parts follow the user's order, and things it can't do are declined; prints the median and longest time for those turns |
 
 Install the plugin once (from the OpenClaw checkout):

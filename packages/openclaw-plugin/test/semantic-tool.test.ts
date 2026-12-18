@@ -70,10 +70,10 @@ describe("mls_semantic_search tool", () => {
     expect(details(result).matches[0].listingId).toBe("A1");
     const content = JSON.parse(result.content[0].text);
     expect(content).toMatchObject({ outcome: "ok", matchedOn: "charming craftsman with original woodwork" });
-    expect(content.text).toMatch(/^1\. A1 Example Ave/);
+    expect(content.text).toMatch(/^\*\*1\. A1 Example Ave/);
     expect(content.matches[0]).toEqual({ n: 1, remarks: expect.stringContaining("original woodwork") });
     expect(JSON.stringify(result)).not.toContain("555-123-4567");
-    expect(content.instruction).toMatch(/Why it matched/);
+    expect(content.instruction).toMatch(/This home in/);
     // OpenClaw grades any non-ok `status` in details as a failed tool call.
     expect(Object.hasOwn(details(result), "status")).toBe(false);
   });

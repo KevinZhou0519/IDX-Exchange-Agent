@@ -56,7 +56,7 @@ describe("similarSales", () => {
   it("selects only the price, size and date of sales of that type, in those city spellings and size band, up to today", () => {
     const q = similarSales(["29 Palms", "Twentynine Palms"], "SingleFamilyResidence", 1200, 1800);
     expect(q.sql).toBe(
-      "SELECT ClosePrice, LivingArea, CloseDate FROM california_sold WHERE City IN (?, ?) AND PropertySubType = ? " +
+      "SELECT ClosePrice, LivingArea, CloseDate, PoolPrivateYN, ViewYN, YearBuilt, LotSizeSquareFeet, AssociationFee FROM california_sold WHERE City IN (?, ?) AND PropertySubType = ? " +
         "AND LivingArea BETWEEN ? AND ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
     );
     expect(q.params).toEqual(["29 Palms", "Twentynine Palms", "SingleFamilyResidence", 1200, 1800]);

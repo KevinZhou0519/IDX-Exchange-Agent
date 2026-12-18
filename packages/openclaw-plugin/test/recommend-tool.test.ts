@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryStore, createMessageLog, type Counter, type Db, type Sql, type TargetRow } from "@idx/core";
+import { KEEP_CARDS, createMemoryStore, createMessageLog, type Counter, type Db, type Sql, type TargetRow } from "@idx/core";
 import { fixtureVocab } from "../../core/test/fixtures/vocab.ts";
 import { createTools, type PluginDeps } from "../index.ts";
 
@@ -50,9 +50,10 @@ describe("mls_recommend", () => {
     expect(body.outcome).toBe("ok");
     expect(body.matches.map((m: { n: number }) => m.n)).toEqual([1, 2, 3, 4, 5]);
     expect(body.matches[0].because).toContain("same city");
-    expect(body.text).toMatch(/^1\. A1 Example Ave/);
+    expect(body.text).toMatch(/^\*\*1\. A1 Example Ave/);
     expect(body.priceCheckText).toMatch(/This is market data, not an appraisal\.$/);
     expect(body.instruction).toMatch(/never call a price high, low, a good deal/i);
+    expect(body.instruction).toContain(KEEP_CARDS);
     // Code Mode hands the model `details`, so it has everything too.
     expect(details(result).matches).toHaveLength(5);
   });
@@ -89,5 +90,23 @@ describe("mls_recommend", () => {
     messages.record("chat", "more like the first one but in a safer neighborhood");
     const body = content(await createTools(d, "chat", messages).mls_recommend.execute("t1", { listing: "1", text: "more like that one" }));
     expect(body).toMatchObject({ outcome: "ok", declinedPart: "safety" });
+  });
+});
+
+describe("listing_details", () => {
+  it("is described for 'tell me more' about one listing, and sends 'more like' elsewhere", () => {
+    const tool = createTools(deps(), "chat").listing_details;
+    expect(tool.name).toBe("listing_details");
+    expect(tool.description).toMatch(/tell me more/i);
+    expect(tool.description).toMatch(/not for homes like it.*mls_recommend/i);
+  });
+
+  it("returns the listing's details for the card the user named", async () => {
+    const result = await createTools(deps(), "chat").listing_details.execute("t1", { listing: "1", text: "tell me more about the first one" });
+    const body = content(result);
+    expect(body.outcome).toBe("ok");
+    expect(body.text).toMatch(/^\*\*1\. /);
+    expect(body.instruction).toContain(KEEP_CARDS);
+    expect(details(result).text).toBe(body.text);
   });
 });

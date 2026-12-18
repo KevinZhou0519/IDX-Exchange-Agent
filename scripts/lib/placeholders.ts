@@ -4,10 +4,10 @@
 
 export type SeenCard = { n: number; address: string; city: string; mls: string };
 
-const CARD_LINE = /^(\d+)\. (.+), (.+?)(?: \d{5})?$/;
-const MLS = /MLS# (\d+)/;
+const CARD_LINE = /^\*\*(\d+)\. (.+), (.+?)(?: \d{5})?\*\*$/;
+const MLS = /MLS `([^`]+)`/;
 
-/** The cards in a tool's `text`, as printed: "1. 12 Example Ln, Sampleton 90000" … "MLS# 123". */
+/** The cards in a tool's `text`, as printed: "**1. 12 Example Ln, Sampleton 90000**" … "MLS `123`". */
 export function cardsInText(text: string): SeenCard[] {
   const cards: SeenCard[] = [];
   for (const line of text.split("\n")) {

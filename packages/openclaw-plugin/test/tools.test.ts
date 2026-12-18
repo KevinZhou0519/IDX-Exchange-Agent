@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMessageLog } from "@idx/core";
+import { KEEP_CARDS, createMessageLog } from "@idx/core";
 import { createRetryLog, createTools, pluginDbConfig, recordInbound, sessionScopeWarning } from "../index.ts";
 import { fakeDeps } from "./fake-deps.ts";
 
@@ -9,8 +9,8 @@ const details = (result: { details: unknown }) => result.details as Record<strin
 const irvineMessage = { text: "homes in Irvine", attempt: 1, cities: [{ value: "Irvine", evidence: "Irvine" }] };
 
 describe("conversational search tools", () => {
-  it("names the seven tools", () => {
-    expect(Object.keys(createTools(fakeDeps(3), "chat-a"))).toEqual(["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend", "mls_knowledge"]);
+  it("names the eight tools", () => {
+    expect(Object.keys(createTools(fakeDeps(3), "chat-a"))).toEqual(["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend", "listing_details", "mls_knowledge"]);
     expect(createTools(fakeDeps(3), "chat-a").update_search.name).toBe("update_search");
   });
 
@@ -112,7 +112,7 @@ describe("per-result instruction", () => {
   it("tells the model to send the cards when the next step is show", async () => {
     const result = await createTools(fakeDeps(3), "chat-a").update_search.execute("t1", irvineMessage);
     expect(details(result).instruction).toBe(
-      "Send `text` to the user exactly as it is, then offer \"more\" or recent sales. When the user says \"more\", call `show_listings` with page 2.",
+      `Send \`text\` to the user exactly as it is. ${KEEP_CARDS} Then offer "more" or recent sales. When the user says "more", call \`show_listings\` with page 2.`,
     );
   });
 
@@ -203,6 +203,7 @@ describe("paging instructions", () => {
     await createTools(deps, "chat-a").update_search.execute("t1", irvineMessage);
     const last = await createTools(deps, "chat-a").show_listings.execute("t2", { page: 2 });
     expect(details(last).instruction).toMatch(/All 7 results have now been shown/);
+    expect(details(last).instruction).toContain(KEEP_CARDS);
   });
 
   it("tells the model to stop after one page when there are more", async () => {
@@ -211,6 +212,7 @@ describe("paging instructions", () => {
     const middle = await createTools(deps, "chat-b").show_listings.execute("t3", { page: 1 });
     expect(details(middle).instruction).toMatch(/one page.*only when the user asks for more again/i);
     expect(details(middle).instruction).toContain("call `show_listings` with page 2");
+    expect(details(middle).instruction).toContain(KEEP_CARDS);
   });
 });
 
@@ -237,6 +239,9 @@ describe("robustness", () => {
     const update = await tools.update_search.execute("t1", irvineMessage);
     expect(details(update)).toMatchObject({ error: "search_unavailable" });
     expect(details(update).instruction).toMatch(/temporarily unavailable/);
+    // Said kindly, with a next step, like every other "can't".
+    expect(details(update).instruction).toMatch(/Sorry/);
+    expect(details(update).instruction).toMatch(/meanwhile/i);
     expect(JSON.stringify(update)).not.toContain("ECONNREFUSED");
     const page = await tools.show_listings.execute("t2", { page: 1 });
     expect(details(page)).toMatchObject({ error: "search_unavailable" });
