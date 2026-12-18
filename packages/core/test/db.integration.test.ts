@@ -32,6 +32,14 @@ import {
   type ListingRow,
   type ResolvedFilters,
   type SoldRow,
+  recommendCandidates,
+  similarSales,
+  similarSalesNear,
+  sizeBand,
+  targetByAddress,
+  targetById,
+  targetByMls,
+  type TargetRow,
 } from "../src/index.ts";
 
 const db = createDb();
@@ -257,5 +265,84 @@ describe.skipIf(!available)("semantic search queries on the real data", () => {
     const ranked = await db.query<{ listing_id: string }>(keywordRanking({ sources: {} }, "ocean view", 50));
     expect(ranked).toHaveLength(50);
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
+
+describe.skipIf(!available)("target lookup on the real data", () => {
+  it("finds a live listing by its ID, its MLS number and its street and city", async () => {
+    const [sample] = await db.query<TargetRow>({
+      sql: "SELECT L_ListingID, L_DisplayId, L_Address, L_City, L_Type_ FROM rets_property WHERE L_Address IS NOT NULL AND L_City IS NOT NULL ORDER BY id LIMIT 1 OFFSET 1000",
+      params: [],
+    });
+    const byId = await db.query<TargetRow>(targetById(sample.L_ListingID));
+    expect(byId[0]).toMatchObject({ L_ListingID: sample.L_ListingID, L_Type_: sample.L_Type_ });
+    const byMls = await db.query<TargetRow>(targetByMls(sample.L_DisplayId!));
+    expect(byMls.map((r) => r.L_ListingID)).toContain(sample.L_ListingID);
+    const byAddress = await db.query<TargetRow>(targetByAddress(sample.L_Address!.toLowerCase(), [sample.L_City!.toUpperCase()], 4));
+    expect(byAddress.map((r) => r.L_ListingID)).toContain(sample.L_ListingID);
+  });
+});
+
+describe.skipIf(!available)("price check sales on the real data", () => {
+  it("returns sales of that type, city and size band up to today, matching a separate count", async () => {
+    const [sample] = await db.query<{ City: string; PropertySubType: string; LivingArea: number }>({
+      sql: "SELECT City, PropertySubType, LivingArea FROM california_sold WHERE City IS NOT NULL AND PropertySubType IS NOT NULL AND LivingArea > 0 ORDER BY CloseDate DESC LIMIT 1 OFFSET 500",
+      params: [],
+    });
+    const [min, max] = sizeBand(Number(sample.LivingArea));
+    const rows = await db.query<{ ClosePrice: number; LivingArea: number; CloseDate: string | Date }>(
+      similarSales([sample.City], sample.PropertySubType, min, max),
+    );
+    const [{ n }] = await db.query<{ n: number }>({
+      sql: "SELECT COUNT(*) AS n FROM california_sold WHERE City = ? AND PropertySubType = ? AND LivingArea >= ? AND LivingArea <= ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
+      params: [sample.City, sample.PropertySubType, min, max],
+    });
+    expect(rows.length).toBe(Number(n));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect(Number(r.LivingArea)).toBeGreaterThanOrEqual(min);
+    for (const r of rows) expect(Number(r.LivingArea)).toBeLessThanOrEqual(max);
+  });
+});
+
+describe.skipIf(!available)("recommendation candidates on the real data", () => {
+  it("are all of the target's type and never the target", async () => {
+    const [target] = await db.query<TargetRow>({
+      sql: "SELECT L_ListingID, L_Type_ FROM rets_property WHERE L_Type_ = 'Condominium' ORDER BY id LIMIT 1 OFFSET 200",
+      params: [],
+    });
+    const rows = await db.query<{ L_ListingID: string }>(recommendCandidates(target.L_Type_, target.L_ListingID));
+    expect(rows.length).toBeGreaterThan(100);
+    expect(rows.map((r) => r.L_ListingID)).not.toContain(target.L_ListingID);
+    const ids = rows.slice(0, 500).map((r) => r.L_ListingID);
+    const types = await db.query<{ L_Type_: string }>({
+      sql: `SELECT DISTINCT L_Type_ FROM rets_property WHERE L_ListingID IN (${ids.map(() => "?").join(", ")})`,
+      params: ids,
+    });
+    expect(types.map((t) => t.L_Type_)).toEqual(["Condominium"]);
+  });
+});
+
+describe.skipIf(!available)("price check sales near a listing on the real data", () => {
+  it("returns sales of that type and size band inside the box only, matching a separate count", async () => {
+    const [sample] = await db.query<{ Latitude: number; Longitude: number; PropertySubType: string; LivingArea: number }>({
+      sql: "SELECT Latitude, Longitude, PropertySubType, LivingArea FROM california_sold WHERE Latitude BETWEEN 32 AND 42 AND Longitude BETWEEN -124.5 AND -114 AND PropertySubType IS NOT NULL AND LivingArea > 0 ORDER BY CloseDate DESC LIMIT 1 OFFSET 700",
+      params: [],
+    });
+    const [min, max] = sizeBand(Number(sample.LivingArea));
+    const q = similarSalesNear(Number(sample.Latitude), Number(sample.Longitude), 3, sample.PropertySubType, min, max);
+    const rows = await db.query<{ Latitude: number; Longitude: number }>(q);
+    const [south, north, west, east] = q.params as number[];
+    for (const r of rows) {
+      expect(Number(r.Latitude)).toBeGreaterThanOrEqual(south);
+      expect(Number(r.Latitude)).toBeLessThanOrEqual(north);
+      expect(Number(r.Longitude)).toBeGreaterThanOrEqual(west);
+      expect(Number(r.Longitude)).toBeLessThanOrEqual(east);
+    }
+    const [{ n }] = await db.query<{ n: number }>({
+      sql: "SELECT COUNT(*) AS n FROM california_sold WHERE Latitude >= ? AND Latitude <= ? AND Longitude >= ? AND Longitude <= ? AND PropertySubType = ? AND LivingArea >= ? AND LivingArea <= ? AND ClosePrice > 0 AND CloseDate <= CURDATE()",
+      params: [south, north, west, east, sample.PropertySubType, min, max],
+    });
+    expect(rows.length).toBe(Number(n));
+    expect(rows.length).toBeGreaterThan(0);
   });
 });

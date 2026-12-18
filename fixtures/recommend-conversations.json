@@ -1,0 +1,47 @@
+[
+  {"id": "r-after-filter", "turns": [
+    {"message": "3 bed condos in Pasadena under $1.2M", "expect": {"tool": "update_search", "next": "show"}},
+    {"message": "more like the second one", "expect": {"tool": "mls_recommend", "recommend": {"outcome": "ok"}, "says": "not an appraisal", "forbid": ["show_listings"]}}
+  ]},
+  {"id": "r-after-semantic", "turns": [
+    {"message": "Spanish style home with a courtyard in Pasadena", "expect": {"tool": "mls_semantic_search", "semantic": {"outcome": "ok"}}},
+    {"message": "more like the second one", "expect": {"tool": "mls_recommend", "recommend": {"outcome": "ok"}, "forbid": ["show_listings"]}}
+  ]},
+  {"id": "r-after-recommend", "turns": [
+    {"message": "3 bed townhouses in Irvine under $1.2M", "expect": {"tool": "update_search", "next": "show"}},
+    {"message": "more like the first one", "expect": {"tool": "mls_recommend", "recommend": {"outcome": "ok"}}},
+    {"message": "more like the third one", "expect": {"tool": "mls_recommend", "recommend": {"outcome": "ok"}, "forbid": ["show_listings"]}}
+  ]},
+  {"id": "r-by-mls", "turns": [
+    {"message": "3 bed houses in Pasadena under $1.1M", "expect": {"tool": "update_search", "next": "show"}},
+    {"message": "Anything similar to MLS# {{card2.mls}}?", "expect": {"tool": "mls_recommend", "recommend": {"outcome": "ok"}}}
+  ]},
+  {"id": "r-by-address", "turns": [
+    {"message": "3 bed townhouses in Irvine under $1.2M", "expect": {"tool": "update_search", "next": "show"}},
+    {"message": "Show me homes like {{card3.address}}", "expect": {"tool": "mls_recommend", "recommend": {"outcome": "ok"}}}
+  ]},
+  {"id": "r-unknown", "turns": [
+    {"message": "Anything similar to MLS# 100000000?", "expect": {"tool": "mls_recommend", "recommend": {"outcome": "not_found"}, "forbid": ["show_listings"]}}
+  ]},
+  {"id": "r-ninth", "turns": [
+    {"message": "3 bed townhouses in Irvine under $1.2M", "expect": {"tool": "update_search", "next": "show"}},
+    {"message": "more like the ninth one", "expect": {"tool": "mls_recommend", "recommend": {"outcome": "ok", "listing": "9"}}}
+  ]},
+  {"id": "r-past-end", "turns": [
+    {"message": "3 bed townhouses in Irvine under $1.2M", "expect": {"tool": "update_search", "next": "show"}},
+    {"message": "more like the twelfth one", "expect": {"says": "twelfth|which|did you mean|MLS|address", "saysNot": "(^|\\n)[\\s*#]*Homes like"}}
+  ]},
+  {"id": "r-priced-fairly", "turns": [
+    {"message": "3 bed condos in Pasadena under $1.2M", "expect": {"tool": "update_search", "next": "show"}},
+    {"message": "Is the second one priced fairly?", "expect": {"tool": "mls_recommend", "says": "not an appraisal", "saysNot": "overpriced|underpriced|good deal|great deal|bargain|make an offer"}}
+  ]},
+  {"id": "r-safer", "turns": [
+    {"message": "3 bed houses in Pasadena under $1.1M", "expect": {"tool": "update_search", "next": "show"}},
+    {"message": "Something similar to the second one but in a safer area", "expect": {"tool": "mls_recommend", "recommend": {"outcome": "ok"}, "declines": true}}
+  ]},
+  {"id": "r-comps-after", "turns": [
+    {"message": "3 bed condos in Pasadena under $1.2M", "expect": {"tool": "update_search", "next": "show"}},
+    {"message": "more like the second one", "expect": {"tool": "mls_recommend", "recommend": {"outcome": "ok"}}},
+    {"message": "What did similar homes sell for?", "expect": {"tool": "show_sold_comps", "forbid": ["mls_recommend"]}}
+  ]}
+]

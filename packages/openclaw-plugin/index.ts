@@ -21,6 +21,7 @@ import {
   indexFromStore,
   loadVocabulary,
   marketReport,
+  recommend,
   semanticSearch,
   showListings,
   showSoldComps,
@@ -77,6 +78,22 @@ const SEMANTIC_DESCRIPTION = [
   "Never put who lives in an area, safety, religion, schools' students or how a buyer pays in `wishes`: decline that part instead.",
 ].join(" ");
 
+const RECOMMEND_DESCRIPTION = [
+  "Homes for sale most like one listing (\"more like the second one\", \"anything similar to MLS# 123456789?\", \"homes like 12 Example Ln, Irvine\"),",
+  "scored on price, beds, city, size and how alike the descriptions read, plus a price check of that listing against similar sold homes",
+  "(also for \"is it priced fairly?\"). Put in `listing` the card number shown, its MLS# or its address.",
+  "Not for a new search by filters (update_search) or by description (mls_semantic_search),",
+  "and not for what homes like the search sold for (show_sold_comps).",
+].join(" ");
+
+const RecommendSchema = Type.Object(
+  {
+    listing: Type.String({ description: "The card number shown (\"2\"), an MLS number, or an address" }),
+    text: Type.String({ description: "The user's whole message, verbatim" }),
+  },
+  { additionalProperties: false },
+);
+
 /** Evaluation runs only (scripts/eval-*.ts). Unset by default, so user messages are never written to disk. */
 function logForEval(tool: string, sessionKey: string, params: unknown, details: unknown) {
   const evalLog = process.env.IDX_EVAL_LOG;
@@ -95,7 +112,8 @@ const FACET_WORDS = { city: "the city", price: "price (their budget)", type: "th
 export function nextInstruction(next: NextAction | undefined): string | undefined {
   switch (next?.action) {
     case "show":
-      return 'Send `text` to the user exactly as it is, then offer "more" or recent sales.';
+      // Names the paging tool: in Code Mode the model finds tools by keyword, and "search" or "mls" can miss show_listings.
+      return 'Send `text` to the user exactly as it is, then offer "more" or recent sales. When the user says "more", call `show_listings` with page 2.';
     case "ask":
       return `Ask the user one question about ${FACET_WORDS[next.facet]} using \`options\` and \`total\` (every number you need is there). Do not call show_listings until they answer or ask for listings.`;
     case "relax":
@@ -167,9 +185,14 @@ export function createTools(deps: SemanticDeps, sessionKey: string | undefined, 
       async execute(_toolCallId: string, params: Extraction) {
         return guarded(sessionKey, async (key) => {
           const result = await updateSearch(deps, key, params, messages?.latest(key));
-          const instruction = nextInstruction(result.next);
+          // A refinement of a search by description ("only under $1.5M") must keep ranking by the
+          // description; the model sometimes sends it here instead of to mls_semantic_search.
+          const wishes = "saved" in result && result.saved?.wishes && !params.reset ? result.saved.wishes : undefined;
+          const instruction = wishes
+            ? `This chat's search is by description ("${wishes}"). The change is saved; now call mls_semantic_search with the same fields you just sent, so the homes stay ranked by that description. Do not show or ask about anything from this result.`
+            : nextInstruction(result.next);
           const decline = declineFirst(messages?.latest(key), params, instruction);
-          const details = { ...result, instruction, ...decline };
+          const details = { ...result, ...(wishes ? { next: undefined, text: undefined } : {}), instruction, ...decline };
           logForEval("update_search", key, params, details);
           const { outcome, summary, issues, next, text } = details;
           return textResult(
@@ -192,7 +215,7 @@ export function createTools(deps: SemanticDeps, sessionKey: string | undefined, 
         const instruction = lastPage
           ? `All ${total} results have now been shown. If the user asks for more, tell them that was all and offer to change the search; do not call show_sold_comps unless they ask about sold homes.`
           : total > 0
-            ? "Send `text` exactly as it is: one page per request. Call show_listings for the next page only when the user asks for more again."
+            ? `Send \`text\` exactly as it is: one page per request. Only when the user asks for more again, call \`show_listings\` with page ${params.page + 1}.`
             : undefined;
         const details = { total, page: params.page, text, instruction };
         logForEval("show_listings", key, params, details);
@@ -244,11 +267,31 @@ export function createTools(deps: SemanticDeps, sessionKey: string | undefined, 
         });
       },
     },
+    mls_recommend: {
+      name: "mls_recommend",
+      label: "Similar homes",
+      description: RECOMMEND_DESCRIPTION,
+      parameters: RecommendSchema,
+      async execute(_toolCallId: string, params: { listing: string; text: string }) {
+        return guarded(sessionKey, async (key) => {
+          // Code Mode does not enforce the schema; recommend() checks the input itself.
+          const result = await recommend(deps, key, params, messages?.latest(key));
+          logForEval("mls_recommend", key, params, result);
+          const { outcome, target, text, priceCheck, priceCheckText, candidates, declinedPart, factsOnly, instruction } = result;
+          // The model needs each card's reasons and remarks, matched to the card number.
+          const matches = result.matches?.map((m, i) => ({ n: i + 1, because: m.because, remarks: m.remarks }));
+          return textResult(
+            JSON.stringify({ outcome, target, text, matches, priceCheck, priceCheckText, candidates, declinedPart, factsOnly, instruction }),
+            result,
+          );
+        });
+      },
+    },
   };
 }
 
 export type IdxTools = ReturnType<typeof createTools>;
-const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search"] as const;
+const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend"] as const;
 
 /**
  * Loads the listing vectors the first time a search by description needs them,

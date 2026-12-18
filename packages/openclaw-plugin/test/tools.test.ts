@@ -9,9 +9,27 @@ const details = (result: { details: unknown }) => result.details as Record<strin
 const irvineMessage = { text: "homes in Irvine", attempt: 1, cities: [{ value: "Irvine", evidence: "Irvine" }] };
 
 describe("conversational search tools", () => {
-  it("names the five tools", () => {
-    expect(Object.keys(createTools(fakeDeps(3), "chat-a"))).toEqual(["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search"]);
+  it("names the six tools", () => {
+    expect(Object.keys(createTools(fakeDeps(3), "chat-a"))).toEqual(["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend"]);
     expect(createTools(fakeDeps(3), "chat-a").update_search.name).toBe("update_search");
+  });
+
+  it("update_search on a search by description sends the change back to mls_semantic_search", async () => {
+    const tools = createTools(fakeDeps(30), "chat-a");
+    await tools.update_search.execute("t1", { ...irvineMessage, wishes: "bright modern townhome" });
+    const result = await tools.update_search.execute("t2", { text: "only under $1.5M", attempt: 1, maxPrice: { value: 1_500_000, evidence: "$1.5M" } });
+    const content = JSON.parse(result.content[0].text);
+    expect(content.instruction).toMatch(/^This chat's search is by description \("bright modern townhome"\)/);
+    expect(content.instruction).toMatch(/call mls_semantic_search with the same fields/);
+    expect(content.next).toBeUndefined();
+    expect(content.text).toBeUndefined();
+  });
+
+  it("update_search with reset starts a filter search even after a search by description", async () => {
+    const tools = createTools(fakeDeps(3), "chat-a");
+    await tools.update_search.execute("t1", { ...irvineMessage, wishes: "bright modern townhome" });
+    const result = await tools.update_search.execute("t2", { ...irvineMessage, reset: true });
+    expect(JSON.parse(result.content[0].text).instruction).not.toMatch(/mls_semantic_search/);
   });
 
   it("update_search returns next action and cards in details", async () => {
@@ -83,7 +101,9 @@ describe("per-result instruction", () => {
 
   it("tells the model to send the cards when the next step is show", async () => {
     const result = await createTools(fakeDeps(3), "chat-a").update_search.execute("t1", irvineMessage);
-    expect(details(result).instruction).toBe("Send `text` to the user exactly as it is, then offer \"more\" or recent sales.");
+    expect(details(result).instruction).toBe(
+      "Send `text` to the user exactly as it is, then offer \"more\" or recent sales. When the user says \"more\", call `show_listings` with page 2.",
+    );
   });
 
   it("has no instruction when the outcome needs a retry or a question about the input", async () => {
@@ -126,6 +146,7 @@ describe("paging instructions", () => {
     await createTools(deps, "chat-b").update_search.execute("t1", irvineMessage);
     const middle = await createTools(deps, "chat-b").show_listings.execute("t3", { page: 1 });
     expect(details(middle).instruction).toMatch(/one page.*only when the user asks for more again/i);
+    expect(details(middle).instruction).toContain("call `show_listings` with page 2");
   });
 });
 

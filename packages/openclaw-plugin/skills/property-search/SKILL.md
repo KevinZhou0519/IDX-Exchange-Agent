@@ -1,6 +1,6 @@
 ---
 name: property-search
-description: Use when the user wants to find, search, browse or shop for homes, houses, condos, townhomes or listings for sale in California, refines a search (budget, type, bedrooms, pool, HOA, "more", "start over"), or asks what similar homes sold for. When they describe the home's style or feel ("charming craftsman", "room to work from home"), use the semantic-search skill (mls_semantic_search) instead.
+description: Use when the user wants to find, search, browse or shop for homes, houses, condos, townhomes or listings for sale in California, refines a search (budget, type, bedrooms, pool, HOA, "more", "start over"), or asks what similar homes sold for. When they describe the home's style or feel ("charming craftsman", "room to work from home"), use the semantic-search skill (mls_semantic_search) instead. "More like the second one" or homes like one listing → mls_recommend (recommend skill).
 ---
 
 # Property search

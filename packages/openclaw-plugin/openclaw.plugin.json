@@ -11,7 +11,8 @@
       "show_listings",
       "show_sold_comps",
       "market_report",
-      "mls_semantic_search"
+      "mls_semantic_search",
+      "mls_recommend"
     ]
   },
   "skills": [

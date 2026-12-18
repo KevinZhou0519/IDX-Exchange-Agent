@@ -118,6 +118,20 @@ describe("semanticSearch", () => {
     expect(result.saved?.cities?.[0].values).toEqual(["Pasadena"]);
   });
 
+  it("saves the matches as the chat's last cards shown, in match order", async () => {
+    const { deps } = await setup();
+    const result = await semanticSearch(deps, "chat", ask("charming craftsman bungalow with original woodwork and mountain views"));
+    expect(deps.store.getShown("chat")).toEqual(result.matches!.map((m, i) => ({ n: i + 1, listingId: m.listingId })));
+  });
+
+  it("keeps the last cards shown when there is no strong match", async () => {
+    const { deps } = await setup({ minScore: 0.999, useKeywords: false });
+    deps.store.saveShown("chat", [{ n: 1, listingId: "EARLIER" }]);
+    const result = await semanticSearch(deps, "chat", ask("castle with a moat"));
+    expect(result.outcome).toBe("no_strong_match");
+    expect(deps.store.getShown("chat")).toEqual([{ n: 1, listingId: "EARLIER" }]);
+  });
+
   it("gives the model the cleaned remarks, without contact details", async () => {
     const { deps } = await setup();
     const result = await semanticSearch(deps, "chat", ask("craftsman with a wide porch and built-ins"));

@@ -4,6 +4,7 @@
 import type { Db } from "./db.ts";
 import { activeByType, citySales, dataWindow, type MarketSaleRow } from "./market-sql.ts";
 import { matchCity } from "./match.ts";
+import { median } from "./median.ts";
 import type { SearchDeps } from "./search.ts";
 
 /** Sale ÷ asking outside this range is a typo (a price entered wrong), not a deal. */
@@ -63,13 +64,6 @@ const MONTH_NAMES = [
 ];
 
 const round = (n: number, digits = 0) => Number(n.toFixed(digits));
-
-function median(values: number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
 
 const share = (hits: number, of: number) => (of ? round((100 * hits) / of, 1) : null);
 const positive = (n: number | null): n is number => n !== null && n > 0;
@@ -151,7 +145,7 @@ function trend(from: number | null, to: number | null): Trend | null {
 }
 
 const monthName = (month: string) => `${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
-const dateName = (date: string) => `${MONTH_NAMES[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}, ${date.slice(0, 4)}`;
+export const dateName = (date: string) => `${MONTH_NAMES[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}, ${date.slice(0, 4)}`;
 
 /** The full market report for one city. `active` is homes for sale now, by type. */
 export function buildReport(
@@ -262,7 +256,7 @@ const refuse = (outcome: "needs_city" | "needs_retry" | "too_many", instruction:
 
 /** The sold data's date range never changes while the gateway runs, so it is read once per database. */
 const windows = new WeakMap<Db, Promise<{ first: string; last: string }>>();
-function windowOf(db: Db): Promise<{ first: string; last: string }> {
+export function windowOf(db: Db): Promise<{ first: string; last: string }> {
   let window = windows.get(db);
   if (!window) {
     window = db.query<{ first: string; last: string }>(dataWindow()).then(([row]) => row);
