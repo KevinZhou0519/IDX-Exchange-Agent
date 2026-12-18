@@ -46,7 +46,8 @@ const ANSWER =
   'End with one line naming where it came from, e.g. "(Source: Real Estate Data Analyst Primer, §8 Days on Market)", built from each used piece\'s `cite`. ' +
   "These are the closest pieces the documents have: searching again with other words will not find more. " +
   "If they don't explain what the user asked about, say the reference documents don't cover it, and stop: " +
-  "never answer from memory or general knowledge, even if you know the answer.";
+  "never answer from memory or general knowledge, even if you know the answer. " +
+  "If your reply also answers other parts of the user's message, give one \"In short:\" line first that covers every part, then the parts in the order the user asked.";
 
 const NOT_FOUND =
   "Tell the user the reference documents (the Data Analyst Primer, the Trestle field definitions and the database schema) don't cover that. Do not answer from memory.";

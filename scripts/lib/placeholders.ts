@@ -23,6 +23,17 @@ export function cardsInText(text: string): SeenCard[] {
   return cards;
 }
 
+/**
+ * Every card number the chat has shown, from tool texts in call order: the
+ * newest card for each number wins. The agent sometimes shows page 2 on its
+ * own, and "the third one" still means card 3 of page 1.
+ */
+export function cardsSeen(texts: string[]): SeenCard[] {
+  const byNumber = new Map<number, SeenCard>();
+  for (const text of texts) for (const card of cardsInText(text)) byNumber.set(card.n, card);
+  return [...byNumber.values()].sort((a, b) => a.n - b.n);
+}
+
 /** The message with each {{cardN.mls}} / {{cardN.address}} replaced; throws when card N wasn't shown. */
 export function fillPlaceholders(message: string, cards: SeenCard[]): string {
   return message.replace(/\{\{card(\d+)\.(mls|address)\}\}/g, (_, n: string, field: "mls" | "address") => {

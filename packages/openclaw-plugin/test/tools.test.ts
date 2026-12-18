@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createMessageLog } from "@idx/core";
-import { createTools, pluginDbConfig, recordInbound, sessionScopeWarning } from "../index.ts";
+import { createRetryLog, createTools, pluginDbConfig, recordInbound, sessionScopeWarning } from "../index.ts";
 import { fakeDeps } from "./fake-deps.ts";
 
 /** Tool results can also be error shapes; tests read the success fields loosely. */
@@ -23,6 +23,14 @@ describe("conversational search tools", () => {
     expect(content.instruction).toMatch(/call mls_semantic_search with the same fields/);
     expect(content.next).toBeUndefined();
     expect(content.text).toBeUndefined();
+  });
+
+  it("on a search by description, a call that needs a retry gets the retry, not the redirect", async () => {
+    const tools = createTools(fakeDeps(30), "chat-a");
+    await tools.update_search.execute("t1", { ...irvineMessage, wishes: "bright modern townhome" });
+    const result = await tools.update_search.execute("t2", { text: "only 3 bed ones under $1.5M", attempt: 1, maxPrice: { value: 1_500_000, evidence: "under $1.5M" } });
+    expect(details(result).outcome).toBe("needs_retry");
+    expect(details(result).instruction).toMatch(/^Call update_search again with attempt 2/);
   });
 
   it("update_search with reset starts a filter search even after a search by description", async () => {
@@ -81,6 +89,8 @@ describe("real inbound message", () => {
       maxPrice: { value: 2_000_000, evidence: "under $2M" },
     });
     expect(details(result).outcome).toBe("needs_retry");
+    expect(details(result).instruction).toMatch(/^Call update_search again with attempt 2/);
+    expect(details(result).instruction).toMatch(/`text` is the user's whole latest message, word for word/);
   });
 
   it("records inbound messages from the message_received hook by session", () => {
@@ -106,13 +116,67 @@ describe("per-result instruction", () => {
     );
   });
 
-  it("has no instruction when the outcome needs a retry or a question about the input", async () => {
-    const result = await createTools(fakeDeps(3), "chat-a").update_search.execute("t1", {
-      text: "homes in Gotham",
-      attempt: 1,
-      cities: [{ value: "Gotham", evidence: "Gotham" }],
-    });
-    expect(details(result).instruction).toBeUndefined();
+  it("tells the model how to retry, and leaves a question about the input to the issues", async () => {
+    const tools = createTools(fakeDeps(3), "chat-a", undefined, createRetryLog());
+    const call = (attempt: number) =>
+      tools.update_search.execute("t1", { text: "homes in Gotham", attempt, cities: [{ value: "Gotham", evidence: "Gotham" }] });
+    expect(details(await call(1))).toMatchObject({ outcome: "needs_retry", instruction: expect.stringMatching(/^Call update_search again with attempt 2/) });
+    expect(details(await call(2))).toMatchObject({ outcome: "ambiguous", instruction: undefined });
+  });
+});
+
+describe("the plugin counts attempts itself", () => {
+  const gotham = (attempt: number) => ({ text: "homes in Gotham", attempt, cities: [{ value: "Gotham", evidence: "Gotham" }] });
+
+  it("treats a first call as attempt 1 whatever number the model sends", async () => {
+    const tools = createTools(fakeDeps(3), "chat-a", undefined, createRetryLog());
+    expect(details(await tools.update_search.execute("t1", gotham(3))).outcome).toBe("needs_retry");
+  });
+
+  it("treats the call right after needs_retry as attempt 2, even if the model sends 1", async () => {
+    const tools = createTools(fakeDeps(3), "chat-a", undefined, createRetryLog());
+    await tools.update_search.execute("t1", gotham(1));
+    expect(details(await tools.update_search.execute("t2", gotham(1))).outcome).toBe("ambiguous");
+  });
+
+  it("starts again at 1 once the user sends a new message", async () => {
+    const messages = createMessageLog();
+    const retries = createRetryLog(messages);
+    const tools = createTools(fakeDeps(3), "chat-a", messages, retries);
+    messages.record("chat-a", "homes in Gotham");
+    await tools.update_search.execute("t1", gotham(1));
+    messages.record("chat-a", "homes in Gotham please");
+    expect(details(await tools.update_search.execute("t2", { ...gotham(2), text: "homes in Gotham please" })).outcome).toBe("needs_retry");
+  });
+
+  it("each run's tools count on their own, so a retry the model never sent doesn't carry into the next message", async () => {
+    await createTools(fakeDeps(3), "chat-a").update_search.execute("t1", gotham(1));
+    const nextRun = createTools(fakeDeps(3), "chat-a");
+    expect(details(await nextRun.update_search.execute("t2", gotham(1))).outcome).toBe("needs_retry");
+  });
+
+  it("counts mls_semantic_search calls the same way", async () => {
+    const tools = createTools(fakeDeps(3), "chat-a", undefined, createRetryLog());
+    const call = () => tools.mls_semantic_search.execute("t1", { ...gotham(3), wishes: "craftsman" });
+    expect(details(await call()).outcome).toBe("needs_retry");
+    expect(details(await call()).outcome).toBe("ambiguous");
+  });
+});
+
+describe("market_report backstop for Fair Housing", () => {
+  it("has the model decline a question about who lives in an area, using the chat's real message", async () => {
+    const messages = createMessageLog();
+    messages.record("chat-a", "Which parts of Pasadena have the fewest families with kids?");
+    const result = await createTools(fakeDeps(3), "chat-a", messages).market_report.execute("t1", { cities: ["Pasadena"] });
+    expect(details(result).declinedPart).toBe("who_lives");
+    expect(details(result).instruction).toMatch(/^First decline that part in one sentence/);
+  });
+
+  it("leaves a plain market question alone", async () => {
+    const messages = createMessageLog();
+    messages.record("chat-a", "How is the Pasadena market doing?");
+    const result = await createTools(fakeDeps(3), "chat-a", messages).market_report.execute("t1", { cities: ["Pasadena"] });
+    expect(details(result).declinedPart).toBeUndefined();
   });
 });
 

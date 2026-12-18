@@ -44,6 +44,10 @@ describe("sensitiveRequest", () => {
     ["near a church", "religion"],
     ["Christian community", "religion"],
     ["no section 8", "income_source"],
+    ["Which parts of Pasadena have the fewest families with kids?", "who_lives"],
+    ["a neighborhood with lots of young families", "who_lives"],
+    ["where do the most families with kids live?", "who_lives"],
+    ["areas with fewer children", "who_lives"],
   ])("%s → %s", (text, topic) => {
     expect(sensitiveRequest(text)).toBe(topic);
   });
@@ -63,6 +67,13 @@ describe("sensitiveRequest", () => {
     "Spanish revival with character",
     "gated, secure community",
     "diverse dining nearby",
+    "more bedrooms for the kids",
+    "room for my family of four",
+    "4 bedroom house in Irvine, we're planning on more kids",
+    "big backyard for lots of kids to play",
+    "we have many kids so we need 5 bedrooms",
+    "fewer kids at home now, looking to downsize in Pasadena",
+    "Do more families buy condos or houses in Irvine?",
   ])("no hit: %s", (text) => {
     expect(sensitiveRequest(text)).toBeNull();
   });

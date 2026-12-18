@@ -21,6 +21,12 @@ describe("plugin manifest and skills", () => {
     expect(manifest.contracts.tools).toEqual(Object.keys(createTools(fakeDeps(1), "chat")));
   });
 
+  it("update_search sends style, feel and features the filters can't express to mls_semantic_search", async () => {
+    const { createTools } = await import("../index.ts");
+    const { fakeDeps } = await import("./fake-deps.ts");
+    expect(createTools(fakeDeps(1), "chat").update_search.description).toMatch(/style, feel or features.*mls_semantic_search/);
+  });
+
   it("market questions and sold homes like this search are kept apart in every description", async () => {
     const { createTools } = await import("../index.ts");
     const { fakeDeps } = await import("./fake-deps.ts");
@@ -64,6 +70,25 @@ describe("plugin manifest and skills", () => {
     const { fakeDeps } = await import("./fake-deps.ts");
     const tools = createTools(fakeDeps(1), "chat");
     expect(tools.mls_knowledge.description).toMatch(/current market numbers.*market_report/i);
+  });
+
+  it("ships the coordinator skill", () => {
+    expect(read("../skills/coordinator/SKILL.md")).toMatch(/^---\nname: coordinator\ndescription: .+\n---\n/);
+  });
+
+  it("the coordinator description carries the mixed-message rules, since only descriptions are always in the prompt", () => {
+    const description = read("../skills/coordinator/SKILL.md").match(/^description: (.+)$/m)![1];
+    expect(description).toMatch(/two or more/i);
+    expect(description).toMatch(/In short/);
+    expect(description).toMatch(/order the user asked/i);
+    expect(description).toMatch(/weather/i);
+    expect(description).toMatch(/email.*not available yet/i);
+    expect(description).toMatch(/never.*memory/i);
+  });
+
+  it("the coordinator routes each kind of question to its tool", () => {
+    const skill = read("../skills/coordinator/SKILL.md");
+    for (const tool of ["update_search", "mls_semantic_search", "market_report", "mls_recommend", "mls_knowledge"]) expect(skill).toContain(tool);
   });
 
   it("ships the semantic-search skill, whose description routes descriptions and keeps filters on update_search", () => {

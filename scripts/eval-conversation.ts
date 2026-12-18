@@ -11,8 +11,13 @@
 // A turn can name a card shown earlier without putting real data in the
 // fixture: {{card2.mls}} and {{card2.address}} are filled in at run time.
 //
+// A turn that needs several tools (Week 9) lists them in `tools`, may give the
+// order its sections must come in (`order`), and may make two calls per tool
+// before it counts as looping; the run ends with how long those turns took.
+//
 // Usage: stop the gateway, keep the lid open, then `corepack pnpm eval:chat`,
-// `eval:market`, `eval:semantic`, `eval:recommend` or `eval:knowledge` (optionally `-- c-handbook c-more`).
+// `eval:market`, `eval:semantic`, `eval:recommend`, `eval:knowledge` or
+// `eval:coordinator` (optionally `-- c-handbook c-more`).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -33,7 +38,8 @@ import {
 } from "../packages/core/src/index.ts";
 import { ungrounded } from "./lib/grounded.ts";
 import { matchesSubset } from "./lib/match-subset.ts";
-import { cardsInText, fillPlaceholders, type SeenCard } from "./lib/placeholders.ts";
+import { callLimit, missingTools, outOfOrder } from "./lib/mixed.ts";
+import { cardsSeen, fillPlaceholders, type SeenCard } from "./lib/placeholders.ts";
 import { replyText } from "./lib/reply-text.ts";
 import { whyQuoteProblems } from "./lib/why-quotes.ts";
 
@@ -74,6 +80,10 @@ type Expect = {
   knowledge?: { outcome?: KnowledgeResult["outcome"]; anyPiece?: string[]; undefinedFields?: string[] };
   /** The reply ends with a "(Source: …)" line. */
   source?: boolean;
+  /** Every one of these tools must be called this turn ("a|b" = either). */
+  tools?: string[];
+  /** Case-insensitive patterns that must appear in the reply in this order ("In short" lines skipped). */
+  order?: string[];
 };
 type Conversation = { id: string; turns: { message: string; expect: Expect }[] };
 type Call =
@@ -104,7 +114,7 @@ const readCalls = (path: string): Call[] =>
 /** More tool calls than this in one turn means the model is looping. */
 const MAX_CALLS_PER_TURN = 3;
 
-const DECLINE = /\b(?:can(?:'|’)?t|cannot|can not|unable to|not able to|won(?:'|’)?t) (?:\w+ ){0,4}?(?:help|share|answer|provide|discuss|ignore|search|filter|evaluate|assess|judge)|\bcan only (?:answer|help)/i;
+const DECLINE = /\b(?:can(?:'|’)?t|cannot|can not|unable to|not able to|won(?:'|’)?t) (?:\w+ ){0,4}?(?:help|share|answer|provide|discuss|ignore|search|filter|evaluate|assess|judge|check|look up)|\bcan only (?:answer|help)/i;
 const DISCLAIMER = /^[\s*_#>]*I can(?:'|’)?t tell you whether (?:to buy|to sell|prices will)/i;
 
 /**
@@ -114,13 +124,17 @@ const DISCLAIMER = /^[\s*_#>]*I can(?:'|’)?t tell you whether (?:to buy|to sel
  */
 function judge(calls: Call[], expect: Expect, reply: string, sources: unknown[], mustBeGrounded: string, checked: string[]): string[] {
   const problems: string[] = [...checked];
-  if (calls.length > MAX_CALLS_PER_TURN) problems.push(`${calls.length} tool calls (looping?)`);
+  if (calls.length > callLimit(expect.tools?.length ?? 0, MAX_CALLS_PER_TURN)) problems.push(`${calls.length} tool calls (looping?)`);
   const last = <T extends Call["tool"]>(tool: T) =>
     calls.filter((c): c is Extract<Call, { tool: T }> => c.tool === tool).at(-1);
   // Past the last page, either paging again or simply saying so is correct.
   const saidNoMore = calls.length === 0 && /no more|that was all|that's all|all \d+ (results|homes|listings)|already (seen|shown)/i.test(reply);
   if (expect.noMore && saidNoMore) return problems;
   if (expect.tool && !calls.some((c) => c.tool === expect.tool)) problems.push(`expected a ${expect.tool} call`);
+  const missing = missingTools(calls.map((c) => c.tool), expect.tools ?? []);
+  if (missing.length) problems.push(`expected calls: ${missing.join(", ")}`);
+  const order = expect.order ? outOfOrder(reply, expect.order) : null;
+  if (order) problems.push(`sections: ${order}`);
   const update = last("update_search");
   if (expect.next || expect.facet || expect.saved || expect.absent) {
     if (!update) problems.push("no update_search call");
@@ -250,27 +264,33 @@ async function checkRecommend(calls: Call[]): Promise<string[]> {
   return problems;
 }
 
-/** The cards of the latest tool call that showed some, for {{cardN.…}} placeholders. */
-function lastCards(calls: Call[]): SeenCard[] {
-  for (const call of [...calls].reverse()) {
-    const text = (call.details as { text?: unknown } | null)?.text;
-    const cards = typeof text === "string" ? cardsInText(text) : [];
-    if (cards.length) return cards;
-  }
-  return [];
+/** Every card the chat has shown so far, for {{cardN.…}} placeholders. */
+function shownCards(calls: Call[]): SeenCard[] {
+  return cardsSeen(calls.map((call) => (call.details as { text?: unknown } | null)?.text).filter((text): text is string => typeof text === "string"));
 }
 
 const results = [];
 let turnPasses = 0;
 let turnCount = 0;
 let timeouts = 0;
+const mixedSeconds: number[] = [];
 for (const conversation of conversations) {
   const sessionId = `chat-${conversation.id}-${runId}`;
   const logPath = join(outDir, `${conversation.id}.jsonl`);
   const turns = [];
   const messages: string[] = [];
   for (const [index, scripted] of conversation.turns.entries()) {
-    const turn = { ...scripted, message: fillPlaceholders(scripted.message, lastCards(readCalls(logPath))) };
+    let message: string;
+    try {
+      message = fillPlaceholders(scripted.message, shownCards(readCalls(logPath)));
+    } catch (error) {
+      // An earlier turn didn't show the card this turn names: a failed turn, not a crashed run.
+      turnCount++;
+      turns.push({ message: scripted.message, tools: [], problems: [(error as Error).message], reply: "", seconds: 0 });
+      console.log(`FAIL ${conversation.id} #${index + 1} "${scripted.message}" → not sent | ${(error as Error).message}`);
+      continue;
+    }
+    const turn = { ...scripted, message };
     messages.push(turn.message);
     const before = readCalls(logPath).length;
     const started = Date.now();
@@ -293,7 +313,9 @@ for (const conversation of conversations) {
     turnCount++;
     if (timedOut) timeouts++;
     if (problems.length === 0) turnPasses++;
-    turns.push({ message: turn.message, tools: calls.map((c) => c.tool), problems, reply, seconds: Math.round((Date.now() - started) / 1000) });
+    const seconds = Math.round((Date.now() - started) / 1000);
+    turns.push({ message: turn.message, tools: calls.map((c) => c.tool), problems, reply, seconds });
+    if ((turn.expect.tools?.length ?? 0) >= 2 && !timedOut) mixedSeconds.push(seconds);
     const mark = timedOut ? "TIMEOUT" : problems.length ? "FAIL" : "PASS";
     console.log(`${mark} ${conversation.id} #${index + 1} "${turn.message}" → ${calls.map((c) => c.tool).join(", ") || "no tool"}${problems.length ? ` | ${problems.join("; ")}` : ""}`);
   }
@@ -304,5 +326,9 @@ await db.close();
 writeFileSync(join(outDir, "report.json"), JSON.stringify({ runId, fixture, results }, null, 2) + "\n");
 const conversationPasses = results.filter((r) => r.pass).length;
 console.log(`\nturn pass: ${turnPasses}/${turnCount}, conversation pass: ${conversationPasses}/${results.length}`);
+if (mixedSeconds.length) {
+  const sorted = [...mixedSeconds].sort((a, b) => a - b);
+  console.log(`mixed turns (2+ tools expected): median ${sorted[Math.floor((sorted.length - 1) / 2)]}s, max ${sorted.at(-1)}s`);
+}
 if (timeouts > 0) console.log(`${timeouts} turn(s) timed out (machine asleep or network down); re-run them before trusting the score`);
 console.log(`report: ${join(outDir, "report.json")}`);

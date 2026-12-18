@@ -6,6 +6,7 @@ import { checkedEmbed, type Embedder } from "./embedder.ts";
 import { stripContacts } from "./embedding-text.ts";
 import type { Outcome, ResolvedFilters } from "./filters.ts";
 import { fuseRankings, rankByVector, type VectorIndex } from "./rank.ts";
+import { retryInstruction } from "./resolve.ts";
 import { saveUpdate, type SearchDeps, type UpdateResult } from "./search.ts";
 import { similarRemarks } from "./relevance.ts";
 import { candidateIds, keywordRanking, listingsByIds } from "./sql.ts";
@@ -139,7 +140,10 @@ async function search(deps: SemanticDeps, sessionKey: string, input: Extraction,
       outcome: update.outcome,
       update,
       summary: update.summary,
-      instruction: "The filters need the user first: handle `update` exactly as an update_search result with this outcome.",
+      instruction:
+        update.outcome === "needs_retry"
+          ? retryInstruction("mls_semantic_search", update.issues)
+          : "The filters need the user first: handle `update` exactly as an update_search result with this outcome.",
     };
   }
   const { saved, summary } = update;
@@ -156,7 +160,7 @@ async function search(deps: SemanticDeps, sessionKey: string, input: Extraction,
       instruction:
         (negative.length ? IGNORED : "") +
         "`wishes` was empty. If the user's message already describes the home (style, feel or features such as " +
-        "\"lots of natural light\"), call mls_semantic_search again with those words in `wishes`. Otherwise ask what " +
+        "\"lots of natural light\"), call mls_semantic_search again with the same `attempt` and fields, plus those words in `wishes`. Otherwise ask what " +
         "kind of home they want, in their own words. For filters only, use update_search.",
     };
   }

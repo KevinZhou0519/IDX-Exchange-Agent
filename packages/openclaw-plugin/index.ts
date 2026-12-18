@@ -24,6 +24,7 @@ import {
   loadVocabulary,
   marketReport,
   recommend,
+  retryInstruction,
   semanticSearch,
   showListings,
   showSoldComps,
@@ -45,6 +46,7 @@ const UPDATE_DESCRIPTION = [
   "Update this chat's saved home search with what the user's latest message adds or changes, then get the next step.",
   "Send only fields this message mentions; earlier filters are kept. Use `remove` for filters the user drops and `reset: true` to start a new search.",
   "For every value, set `evidence` to the exact words from the message, and pass the whole message as `text`.",
+  "For a style, feel or features the filters can't express (\"beach cottage close to the sand\", \"craftsman with original woodwork\"), use mls_semantic_search instead.",
   "The result has `outcome` (ok, needs_confirmation, needs_retry, ambiguous) and, when ok or needs_confirmation, `next`: show (send `text`), ask (one question using `options`), or relax (offer `suggestions`).",
 ].join(" ");
 
@@ -201,22 +203,50 @@ export function sessionScopeWarning(config: { session?: { dmScope?: string } }):
   );
 }
 
-export function createTools(deps: PluginDeps, sessionKey: string | undefined, messages?: MessageLog) {
+/**
+ * Counts update_search and mls_semantic_search attempts for one run's tools. In Code
+ * Mode the model often calls without reading the schema and keeps counting
+ * across calls (attempt 3 on a new message, which the schema rejects), so the
+ * plugin decides: 2 right after a needs_retry for the same latest message,
+ * otherwise 1.
+ */
+export function createRetryLog(messages?: MessageLog) {
+  const waiting = new Map<string, string | undefined>();
+  return {
+    attempt(key: string): 1 | 2 {
+      return waiting.has(key) && waiting.get(key) === messages?.latest(key) ? 2 : 1;
+    },
+    record(key: string, outcome: string | undefined) {
+      if (outcome === "needs_retry") waiting.set(key, messages?.latest(key));
+      else waiting.delete(key);
+    },
+  };
+}
+
+export type RetryLog = ReturnType<typeof createRetryLog>;
+
+export function createTools(deps: PluginDeps, sessionKey: string | undefined, messages?: MessageLog, retries: RetryLog = createRetryLog(messages)) {
   return {
     update_search: {
       name: "update_search",
       label: "Update home search",
       description: UPDATE_DESCRIPTION,
       parameters: ExtractionSchema,
-      async execute(_toolCallId: string, params: Extraction) {
+      async execute(_toolCallId: string, modelParams: Extraction) {
         return guarded(sessionKey, async (key) => {
+          const params = { ...modelParams, attempt: retries.attempt(key) };
           const result = await updateSearch(deps, key, params, messages?.latest(key));
+          retries.record(key, result.outcome);
           // A refinement of a search by description ("only under $1.5M") must keep ranking by the
           // description; the model sometimes sends it here instead of to mls_semantic_search.
-          const wishes = "saved" in result && result.saved?.wishes && !params.reset ? result.saved.wishes : undefined;
+          // A call that needs a retry gets the retry first, or the filter it left out is lost.
+          const wishes =
+            result.outcome !== "needs_retry" && "saved" in result && result.saved?.wishes && !params.reset ? result.saved.wishes : undefined;
           const instruction = wishes
             ? `This chat's search is by description ("${wishes}"). The change is saved; now call mls_semantic_search with the same fields you just sent, so the homes stay ranked by that description. Do not show or ask about anything from this result.`
-            : nextInstruction(result.next);
+            : result.outcome === "needs_retry"
+              ? retryInstruction("update_search", result.issues)
+              : nextInstruction(result.next);
           const decline = declineFirst(messages?.latest(key), params, instruction);
           const details = { ...result, ...(wishes ? { next: undefined, text: undefined } : {}), instruction, ...decline };
           logForEval("update_search", key, params, details);
@@ -271,7 +301,10 @@ export function createTools(deps: PluginDeps, sessionKey: string | undefined, me
       async execute(_toolCallId: string, params: { cities?: string[] }) {
         return guarded(sessionKey, async (key) => {
           // Code Mode does not enforce the schema; marketReport checks the input itself.
-          const result = await marketReport(deps, key, params);
+          const report = await marketReport(deps, key, params);
+          // Fair Housing backstop: a question about who lives where can reach this tool too.
+          const decline = declineFirst(messages?.latest(key), params, "instruction" in report ? report.instruction : undefined);
+          const result = { ...report, ...decline };
           logForEval("market_report", key, params, result);
           return textResult(JSON.stringify(result), result);
         });
@@ -282,9 +315,11 @@ export function createTools(deps: PluginDeps, sessionKey: string | undefined, me
       label: "Search by description",
       description: SEMANTIC_DESCRIPTION,
       parameters: ExtractionSchema,
-      async execute(_toolCallId: string, params: Extraction) {
+      async execute(_toolCallId: string, modelParams: Extraction) {
         return guarded(sessionKey, async (key) => {
+          const params = { ...modelParams, attempt: retries.attempt(key) };
           const result = await semanticSearch(deps, key, params, messages?.latest(key));
+          retries.record(key, result.outcome);
           logForEval("mls_semantic_search", key, params, result);
           const { outcome, summary, matchedOn, ignored, declinedPart, text, instruction, update } = result;
           // The model needs each listing's remarks for its "why it matched" line, matched to the card number.
@@ -441,6 +476,8 @@ export default definePluginEntry({
     // WhatsApp messages; without it, quotes are checked against the model's copy.
     const messages = createMessageLog();
     api.on("message_received", (event, ctx) => recordInbound(messages, event, ctx));
+    // OpenClaw builds the tools for each run, so each run's tools keep their own attempt count:
+    // a retry the model never sent can't carry into the user's next message.
     for (const name of TOOL_NAMES) {
       api.registerTool((ctx) => createTools(deps, ctx.sessionKey, messages)[name], { name });
     }

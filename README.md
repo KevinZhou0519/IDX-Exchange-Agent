@@ -18,8 +18,8 @@ WhatsApp; the agent answers from California MLS data: active listings
 | 6 | Embeddings and semantic search | Done |
 | 7 | Recommendation engine | Done |
 | 8 | RAG over MLS field definitions | Done |
-| 9 | Multi-agent orchestration | Next |
-| 10 | WhatsApp communication layer | |
+| 9 | Multi-agent orchestration (coordinator) | Done |
+| 10 | WhatsApp communication layer | Next |
 | 11 | Email agents with approval guardrails | |
 | 12 | Capstone demo | |
 
@@ -58,6 +58,12 @@ WhatsApp → OpenClaw Gateway → agent (Gemini) → update_search
      vectors together → answered from those pieces only, with a source line;
      a column no document defines is said to be undefined, never guessed;
      "what's the DOM in Irvine?" still goes to market_report
+
+"3 bed condos in Irvine under $1.2M, and how fast are homes selling there?"
+   → the coordinator skill: the main agent calls every tool the parts need in
+     one turn (here update_search and market_report; no sub-agents)
+   → one reply: an "In short:" line, then each part in the order asked
+   → a part it can't do (the weather, sending email, its own SQL) gets one line
 ```
 
 ## Running it locally
@@ -106,6 +112,25 @@ Prerequisites: Node 24.16+, pnpm (via corepack), MySQL 8.4, Python 3.12.
    corepack pnpm openclaw dashboard
    ```
 7. Link WhatsApp: `corepack pnpm openclaw channels login --channel whatsapp`
+8. Limit the agent to this project's tools and skills. In
+   `~/.openclaw/openclaw.json` (keep a copy first), set:
+   ```json5
+   {
+     tools: {
+       profile: "minimal",
+       alsoAllow: ["update_search", "show_listings", "show_sold_comps", "market_report",
+                   "mls_semantic_search", "mls_recommend", "mls_knowledge"],
+       exec: { security: "deny", ask: "always" },
+       elevated: { enabled: false },
+     },
+     agents: { entries: { main: { skills: ["property-search", "semantic-search",
+       "market-stats", "recommend", "knowledge", "coordinator"] } } },
+   }
+   ```
+   Then check it with `corepack pnpm openclaw config validate`. With OpenClaw's
+   default `full` profile the agent also has web, shell and file tools and
+   OpenClaw's bundled skills (it answered weather questions from the web).
+   Leave Code Mode at its default: the skills are read through it.
 
 ## Data
 
@@ -128,7 +153,7 @@ packages/
                            show_sold_comps, market_report, mls_semantic_search,
                            mls_recommend and mls_knowledge tools + the
                            property-search, market-stats, semantic-search,
-                           recommend and knowledge skills
+                           recommend, knowledge and coordinator skills
 fixtures/
   queries.json             single-message test queries (simulated and real-agent)
   conversations.json       scripted multi-turn conversations for the real agent
@@ -139,6 +164,8 @@ fixtures/
                            (listing placeholders such as {{card2.mls}} are filled at run time)
   knowledge-questions.json labelled questions and the pieces that answer them (retrieval check)
   knowledge-conversations.json  knowledge-question conversations for the real agent
+  orchestration-conversations.json  messages that need several tools, or ask for
+                           things the agent can't do, for the real agent
 scripts/
   setup-db.ts              read-only MySQL user + sold-comps index
   build-vocab.ts           export cities and property types from MySQL (local only)
@@ -154,7 +181,8 @@ scripts/
   eval-llm.ts              score the real agent on single messages
   eval-conversation.ts     score the real agent on whole conversations
   lib/                     eval helpers (reply text, subset match, number grounding,
-                           "Why it matched" quote checks, card placeholders)
+                           "Why it matched" quote checks, card placeholders,
+                           expected tools and section order for mixed messages)
 .env.example               environment variables the agent needs
 ```
 
@@ -181,6 +209,7 @@ Requires Node 24.16+ and an OpenClaw checkout at `~/Developer/openclaw`
 | `corepack pnpm knowledge` | Build the document pieces from the reference PDFs, the schema and market summaries into `~/.openclaw/idx-agent/knowledge/chunks.json` |
 | `corepack pnpm embed:knowledge` | Embed new or changed pieces, never the handbook's (needs `GEMINI_API_KEY`; `--dry-run` shows the count first) |
 | `corepack pnpm eval:knowledge` | Same, for knowledge questions: also checks the right pieces were found, a source line is given, undefined columns are said to be undefined, numbers go to `market_report`, and questions about the agent itself are declined |
+| `corepack pnpm eval:coordinator` | Same, for messages that need several tools: also checks every expected tool was called, the "In short:" line comes first and the parts follow the user's order, and things it can't do are declined; prints the median and longest time for those turns |
 
 Install the plugin once (from the OpenClaw checkout):
 

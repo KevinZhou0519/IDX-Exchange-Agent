@@ -27,7 +27,74 @@ const NUMERIC_FIELDS: Record<NumericField, { kind: "amount" | "count"; range: ke
   maxHoa: { kind: "amount", range: "hoa" },
 };
 
-const RETRYABLE = new Set(["not_found", "evidence_mismatch", "implausible", "invalid_field"]);
+const RETRYABLE = new Set(["not_found", "evidence_mismatch", "implausible", "invalid_field", "missed_filter"]);
+
+/**
+ * Words in the user's message that name a filter. The model sometimes leaves
+ * one out of its first call ("3 bed condos" sent with no bedrooms or type),
+ * and the search then asks the user for what they already said.
+ */
+const NAMED_FILTERS: { field: "minBeds" | "types" | "maxPrice" | "pool"; also?: "excludeTypes"; words: RegExp; shape?: (said: string) => string }[] = [
+  { field: "minBeds", words: /\b(?:\d+|one|two|three|four|five|six)\s*\+?\s*-?\s*(?:bed|beds|bedroom|bedrooms|bd|br)\b/i },
+  // Not "open house", "guest house", "my parents' house".
+  {
+    field: "types",
+    also: "excludeTypes",
+    words: /\b(?:condos?|condominiums?|townhomes?|townhouses?|single[- ]family|(?<!\b(?:open|guest|pool|tree|coach|carriage|club|parents?'?|my|our|his|her|their)\s+)houses?)\b/i,
+  },
+  // A price needs "$" or k/M: "under 2000 sq ft", "less than 5 miles", "up to 3 baths" are not prices;
+  // nor is an HOA limit ("HOA under $400").
+  {
+    field: "maxPrice",
+    words: /(?<!\bhoa\s+(?:fees?\s+)?)\b(?:under|below|less than|up to|no more than|max(?:imum)?)\s+(?:\$\s?\d[\d,.]*\s*(?:k|m|mil|million)?|\d[\d,.]*\s*(?:k|m|mil|million))\b/i,
+  },
+  // "without a pool" and "with no pool" don't match: \bwith\s needs a space, then "a pool" or "pool".
+  // A shared pool ("complex with a pool") and a pool table or pool house are not a private pool.
+  {
+    field: "pool",
+    words: /(?<!\b(?:complex|community|building|association|hoa)\s+)\b(?:with|has|have|having)\s+(?:a\s+)?(?:private\s+|own\s+)?pool\b(?!\s+(?:table|house|hall))|\bpool\s+homes?\b/i,
+    // In Code Mode the model may not have read the schema, so the shape is spelled out.
+    shape: (said) => ` (pool: ${JSON.stringify({ value: true, priority: "must", evidence: said })})`,
+  },
+];
+
+/** Every phrase the call quotes as evidence, plus its wishes, lower-cased: words already claimed. */
+function quoted(input: Extraction): string[] {
+  const evidence = (Object.values(input) as unknown[])
+    .flatMap((value) => (Array.isArray(value) ? (value as unknown[]) : [value]))
+    .map((item) => (item as { evidence?: unknown } | null)?.evidence)
+    .filter((evidence): evidence is string => typeof evidence === "string");
+  return [...evidence, ...(typeof input.wishes === "string" ? [input.wishes] : [])].map((text) => text.toLowerCase());
+}
+
+/** Where a later part of a mixed message starts: a question after punctuation or "and". */
+const QUESTION_PART = /(?:^|[,;?.!]\s*|\b(?:and|also|plus)\s+)(?=(?:what|how|is|are|do|does|did|why|when|which|tell me|explain|can you|could you)\b)/i;
+
+/**
+ * The search part of the message: its first part. In "Homes in Irvine, and
+ * what's the median of 3 bedroom condos there?" the second part's filter words
+ * belong to another question.
+ */
+function searchPart(text: string): string {
+  return text.split(QUESTION_PART).find((part) => part.trim()) ?? text;
+}
+
+/** On a clean first attempt, a filter the message names but the call left out. */
+function missedFilters(input: Extraction): Issue[] {
+  if (input.attempt !== 1) return [];
+  const claimed = quoted(input);
+  return NAMED_FILTERS.flatMap(({ field, also, words, shape }) => {
+    const said = words.exec(searchPart(input.text))?.[0];
+    const given =
+      input[field] !== undefined ||
+      (also !== undefined && input[also] !== undefined) ||
+      input.remove?.includes(field) ||
+      (said !== undefined && claimed.some((evidence) => evidence.includes(said.toLowerCase())));
+    return said && !given
+      ? [{ field, kind: "missed_filter" as const, input: said, message: `The message says "${said}" but the call has no ${field}${shape ? shape(said) : ""}: if the user wants that as a filter, add it; if not, send the same call again (attempt 2).` }]
+      : [];
+  });
+}
 
 /** A monthly amount ("$3,000/month", "per month") is rent, not a sale price. */
 const MONTHLY = /(\/\s*mo(nth)?\b|\bper\s+mo(nth)?\b|\ba\s+month\b|\bmonthly\b)/i;
@@ -81,6 +148,19 @@ function evidenceIssue(field: string, input: string, evidence: string, reason: s
     input,
     message: `${field}: ${reason} (quoted "${evidence}").`,
   };
+}
+
+/**
+ * What to send on a retry. The model may call a tool without reading its
+ * field descriptions (Code Mode with a small catalog), so the result itself
+ * says what `text` and `evidence` must be.
+ */
+export function retryInstruction(tool: string, issues: Issue[]): string {
+  const problems = issues.map((issue) => issue.message).join(" ");
+  return (
+    `Call ${tool} again with attempt 2, fixing: ${problems} ` +
+    "`text` is the user's whole latest message, word for word, and every `evidence` is copied from it."
+  );
 }
 
 export function decideOutcome(issues: Issue[], attempt: number): Outcome {
@@ -245,5 +325,7 @@ export function resolveExtraction(input: Extraction, vocab: Vocabulary): Resolve
     filters.wishes = input.wishes.trim();
   }
 
+  // Only a call with nothing else wrong: any other issue sends the model or the user back anyway.
+  if (issues.length === 0) issues.push(...missedFilters(input));
   return { outcome: decideOutcome(issues, attempt), attempt, filters, issues, summary: summarize(filters) };
 }

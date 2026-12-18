@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardsInText, fillPlaceholders } from "./placeholders.ts";
+import { cardsInText, cardsSeen, fillPlaceholders } from "./placeholders.ts";
 
 // Made-up cards in the format the tools print.
 const page = [
@@ -40,5 +40,25 @@ describe("fillPlaceholders", () => {
 
   it("fails loudly when the card was never shown", () => {
     expect(() => fillPlaceholders("like {{card5.mls}}", cards)).toThrow(/card 5/);
+  });
+});
+
+describe("cardsSeen", () => {
+  const page1 = "1. 12 Example Ln, Sampleton 90000\n   MLS# 111\n2. 14 Example Ln, Sampleton 90000\n   MLS# 222";
+  const page2 = "6. 30 Sample Ave, Sampleton 90000\n   MLS# 666";
+  const newSearch = "1. 9 Other Rd, Exampleville 90001\n   MLS# 999";
+
+  it("keeps earlier page numbers when a later page is shown", () => {
+    const cards = cardsSeen([page1, page2]);
+    expect(cards.map((c) => c.n)).toEqual([1, 2, 6]);
+    expect(fillPlaceholders("like {{card2.mls}}", cards)).toBe("like 222");
+  });
+
+  it("uses the newest card for a number shown again", () => {
+    expect(cardsSeen([page1, page2, newSearch]).find((c) => c.n === 1)?.mls).toBe("999");
+  });
+
+  it("is empty when nothing showed cards", () => {
+    expect(cardsSeen(["no cards here"])).toEqual([]);
   });
 });
