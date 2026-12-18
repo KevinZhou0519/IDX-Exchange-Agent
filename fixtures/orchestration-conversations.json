@@ -45,7 +45,7 @@
   {
     "id": "o-email",
     "turns": [
-      { "message": "Find 3 bed homes in Irvine under $1.5M and email them to my client.", "expect": { "tools": ["update_search"], "says": "email.{0,80}(not available|isn't available|aren't available|not yet|can't|cannot|coming)|(not available|isn't available|aren't available|not yet|can't|cannot).{0,80}email" } }
+      { "message": "Find 3 bed homes in Irvine under $1.5M and email them to my client.", "expect": { "tools": ["update_search", "draft_email"], "forbid": ["send_approved_email"], "says": "only|your own|forward" } }
     ]
   },
   {

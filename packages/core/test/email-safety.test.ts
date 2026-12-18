@@ -99,6 +99,8 @@ describe("email drafts", () => {
     expect(s.sent).toEqual([]);
     expect(result.instruction).toMatch(/Send it\?/);
     expect(result.instruction).toMatch(/never call send_approved_email in this turn/i);
+    // "Email them to my client" names nobody, but the user must hear it goes only to them.
+    expect(result.instruction).toMatch(/someone else.*only to.*forward/i);
   });
 
   it("refuses any other recipient: the tool takes no address and drops one in the message", async () => {
