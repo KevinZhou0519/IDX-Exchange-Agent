@@ -74,7 +74,7 @@ const DECLINE: Record<SensitiveTopic, string> = {
 const ANSWER =
   `Send \`text\` as it is (the numbered cards). ${KEEP_CARDS} The one addition: right under each card's address line, add ` +
   "one sentence saying why it matched, in the form This home in <its city> <a few plain words> \"<a short phrase copied " +
-  "exactly from that listing's `remarks`>\", ending with the quote (for example: This home in Sampleton is \"steps from " +
+  "exactly from that listing's `remarks`>\", ending with the quote, in plain double quotes with no backticks (for example: This home in Sampleton is \"steps from " +
   "the sand\"). The phrase relates to `matchedOn`. These are the nearest listings, not proof: if a " +
   "listing's remarks don't show what `matchedOn` asks for, leave its sentence out, and if none of them shows it, say no " +
   "listing clearly has it and these are the closest. Never quote remarks about who lives nearby, " +

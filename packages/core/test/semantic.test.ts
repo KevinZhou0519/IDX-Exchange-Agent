@@ -114,6 +114,8 @@ describe("semanticSearch", () => {
     expect(result.instruction).toContain(KEEP_CARDS);
     // Why it matched goes right under the address, as a sentence ending with a quote from the remarks.
     expect(result.instruction).toMatch(/right under each card's address line.*This home in/);
+    // Plain quotes: backticks would show as code on WhatsApp.
+    expect(result.instruction).toMatch(/no backticks/i);
     // Matches are nearest, not proof: the model must say so when the remarks don't show the wish.
     expect(result.instruction).toMatch(/none of them shows? it/i);
     expect(deps.store.get("chat")?.filters.wishes).toContain("craftsman");

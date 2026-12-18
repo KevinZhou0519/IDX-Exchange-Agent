@@ -40,7 +40,7 @@ description is already saved. A new description replaces the old one.
   card's bold number-and-address line, labeled lines and line breaks). Right
   under each card's address line, add one sentence on why it matched, ending
   with a phrase copied exactly from that card's `remarks` in `matches` (same
-  `n`), in quotes: `This home in Sampleton is "steps from the sand"`. Nothing
+  `n`), in plain double quotes (never backticks): This home in Sampleton is "steps from the sand". Nothing
   after the quote. Never quote anything about who lives nearby, families or
   kids, safety, schools or places of worship; pick another phrase or leave the
   sentence out. Then offer to change the description or a filter, or to show
