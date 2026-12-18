@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createDraftStore, type Mailer, type OutgoingEmail } from "@idx/core";
 import { createTools } from "../index.ts";
-import { createMailer } from "../mailer.ts";
+import { createMailer, gmailPassword } from "../mailer.ts";
 import { fakeDeps } from "./fake-deps.ts";
 
 const content = (result: { content: { text: string }[] }) => JSON.parse(result.content[0].text);
@@ -61,6 +61,12 @@ describe("createMailer", () => {
     const file = readFileSync(where, "utf8");
     expect(file).toContain("Subject: Hi");
     expect(file).not.toContain("someone@example.org");
+  });
+
+  it("drops the spaces Google shows in an app password", () => {
+    const mailer = createMailer({ EMAIL_USER: "owner@example.com", EMAIL_PASSWORD: "abcd efgh ijkl mnop" }, "/unused");
+    expect(gmailPassword({ EMAIL_PASSWORD: " abcd efgh ijkl mnop " })).toBe("abcdefghijklmnop");
+    expect(mailer.mode).toBe("gmail");
   });
 
   it("uses Gmail with the login from the environment, sending only to that same address", () => {

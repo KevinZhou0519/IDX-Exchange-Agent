@@ -8,10 +8,16 @@ import { join } from "node:path";
 import nodemailer from "nodemailer";
 import type { Mailer } from "@idx/core";
 
+/** Google shows app passwords as "abcd efgh ijkl mnop"; the spaces are not part of it. */
+export function gmailPassword(env: Record<string, string | undefined>): string {
+  return (env.EMAIL_PASSWORD ?? "").replace(/\s+/g, "");
+}
+
 export function createMailer(env: Record<string, string | undefined>, outboxDir: string): Mailer {
   const user = env.EMAIL_USER?.trim();
-  if (user && env.EMAIL_PASSWORD) {
-    const transport = nodemailer.createTransport({ service: "gmail", auth: { user, pass: env.EMAIL_PASSWORD } });
+  const pass = gmailPassword(env);
+  if (user && pass) {
+    const transport = nodemailer.createTransport({ service: "gmail", auth: { user, pass } });
     return {
       mode: "gmail",
       to: user,
