@@ -1,5 +1,5 @@
 [
-  {"id": "s-style-filters", "turns": [{"message": "Looking for a charming craftsman with original woodwork in Pasadena under $1.5M", "expect": {"tool": "mls_semantic_search", "semantic": {"outcome": "ok", "saved": {"cities": [{"values": ["Pasadena"]}], "maxPrice": 1500000}}, "says": "why it matched"}}]},
+  {"id": "s-style-filters", "turns": [{"message": "Looking for a charming craftsman with original woodwork in Pasadena under $1.5M", "expect": {"tool": "mls_semantic_search", "semantic": {"outcome": "ok", "saved": {"cities": [{"values": ["Pasadena"]}], "maxPrice": 1500000}}, "says": "This home in"}}]},
   {"id": "s-no-filters", "turns": [{"message": "I'd love a mid-century modern home with walls of glass and mountain views", "expect": {"tool": "mls_semantic_search", "semantic": {"outcome": "ok"}}}]},
   {"id": "s-filters-only", "turns": [{"message": "3 bedroom condo in Irvine under $1M", "expect": {"tool": "update_search", "forbid": ["mls_semantic_search"]}}]},
   {"id": "s-plain-feature", "turns": [{"message": "Homes with a pool in Palm Springs", "expect": {"tool": "update_search", "forbid": ["mls_semantic_search"]}}]},

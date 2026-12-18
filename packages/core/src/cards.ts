@@ -62,6 +62,10 @@ const DASH = "—";
  * Said with every tool result that carries cards: on WhatsApp, Gemini
  * sometimes turned the cards into bullets and merged their lines.
  */
+/** Said with every answer that can be one part of a longer reply: Gemini labeled parts with "##" headings. */
+export const NO_HEADINGS =
+  "Replies are read on WhatsApp: label a part with a **bold** line if it needs one, never a # heading or a table.";
+
 export const KEEP_CARDS =
   "Keep every card exactly as written: its bold number-and-address line, each labeled line and the line breaks. " +
   "Never turn cards into bullets, merge or drop lines, or add headings or tables: WhatsApp can't show them.";

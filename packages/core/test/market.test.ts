@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  NO_HEADINGS,
   buildReport,
   createMemoryStore,
   marketReport,
@@ -255,6 +256,7 @@ describe("marketReport", () => {
     expect(result.instruction).toMatch(/before the bullets, one sentence starting "In short:"/);
     expect(result.instruction).toMatch(/no facts from outside `reports`/);
     expect(result.instruction).toMatch(/other parts of the user's message.*one "In short:" line first/i);
+    expect(result.instruction).toContain(NO_HEADINGS);
     expect(result.instruction).toMatch(/homes are for sale now\. At the current pace/);
     expect(result.instruction).toMatch(/question last/);
   });

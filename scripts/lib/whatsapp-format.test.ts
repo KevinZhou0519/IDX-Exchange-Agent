@@ -37,6 +37,12 @@ describe("cardProblems", () => {
     expect(cardProblems(reply, [tool])).toEqual(['card 1: expected "Basics: 3 bd · 2 ba · 1,500 sq ft", got "Listing: 5 days on market · MLS `900000001`"']);
   });
 
+  it("checks only the last tool text with cards: earlier ones were looked up, not meant to be sent", () => {
+    const lookedUp = "**1. 9 Other Rd, Exampleville 90001**\n   Price: $1\n\n**2. 40 Oak St, Sampleton 90000**\n   Price: $2";
+    const reply = `Homes like 9 Other Rd:\n\n${tool}`;
+    expect(cardProblems(reply, [lookedUp, tool, "Recently sold: 3 sales"])).toEqual([]);
+  });
+
   it("doesn't ask for cards the reply rightly leaves out", () => {
     expect(cardProblems("Price check: asking $600/sq ft …", [tool])).toEqual([]);
   });

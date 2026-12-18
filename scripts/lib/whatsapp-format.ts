@@ -23,11 +23,14 @@ function cardsIn(text: string): Card[] {
  * the reply leaves out is fine (a price-check-only answer skips them); a card
  * whose address appears without its exact header was rewritten. Under the
  * header one "This home …" sentence may come first; lines after the card are free.
+ * Only the turn's last tool text with cards counts: earlier ones (a page
+ * fetched to find "the ninth one", a search before its retry) aren't sent.
  */
 export function cardProblems(reply: string, toolTexts: string[]): string[] {
   const lines = reply.split("\n").map(tidy).filter(Boolean);
   const problems: string[] = [];
-  for (const card of toolTexts.flatMap(cardsIn)) {
+  const shown = toolTexts.map(cardsIn).filter((cards) => cards.length).at(-1) ?? [];
+  for (const card of shown) {
     const at = lines.indexOf(card.lines[0]);
     if (at < 0) {
       if (lines.some((line) => line.includes(card.address))) problems.push(`card ${card.n} (${card.address}) was rewritten`);

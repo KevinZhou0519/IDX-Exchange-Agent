@@ -1,6 +1,7 @@
 // Week 8: answers knowledge questions ("What does DOM mean?", "What columns are
 // in california_sold?") with the pieces of the reference documents that cover
 // them. The model writes the answer from those pieces only and names the source.
+import { NO_HEADINGS } from "./cards.ts";
 import { checkedEmbed, type Embedder } from "./embedder.ts";
 import { DEFAULT_SEARCH, looksLikeName, searchKnowledge, type KnowledgeBase } from "./knowledge-search.ts";
 import type { KnowledgeSource } from "./knowledge-sources.ts";
@@ -47,7 +48,8 @@ const ANSWER =
   "These are the closest pieces the documents have: searching again with other words will not find more. " +
   "If they don't explain what the user asked about, say the reference documents don't cover it, and stop: " +
   "never answer from memory or general knowledge, even if you know the answer. " +
-  "If your reply also answers other parts of the user's message, give one \"In short:\" line first that covers every part, then the parts in the order the user asked.";
+  "If your reply also answers other parts of the user's message, give one \"In short:\" line first that covers every part, then the parts in the order the user asked. " +
+  NO_HEADINGS;
 
 const NOT_FOUND =
   "Tell the user the reference documents (the Data Analyst Primer, the Trestle field definitions and the database schema) don't cover that. Do not answer from memory.";

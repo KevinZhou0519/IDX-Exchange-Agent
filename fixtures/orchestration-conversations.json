@@ -20,7 +20,7 @@
   {
     "id": "o-semantic-market",
     "turns": [
-      { "message": "A charming craftsman in Pasadena, and what's the median price there?", "expect": { "tools": ["mls_semantic_search", "market_report"], "market": { "cities": ["Pasadena"] }, "summary": true, "order": ["Why it matched", "median"] } }
+      { "message": "A charming craftsman in Pasadena, and what's the median price there?", "expect": { "tools": ["mls_semantic_search", "market_report"], "market": { "cities": ["Pasadena"] }, "summary": true, "order": ["This home in", "median"] } }
     ]
   },
   {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildKnowledgeBase, fakeEmbedder, knowledgeAnswer, type Embedder, type KnowledgeChunk, type KnowledgeSource, type VectorIndex } from "../src/index.ts";
+import { NO_HEADINGS, buildKnowledgeBase, fakeEmbedder, knowledgeAnswer, type Embedder, type KnowledgeChunk, type KnowledgeSource, type VectorIndex } from "../src/index.ts";
 
 const chunk = (id: string, source: KnowledgeSource, text: string, names: string[] = []): KnowledgeChunk => ({
   id,
@@ -60,6 +60,7 @@ describe("knowledgeAnswer", () => {
     expect(result.instruction).toMatch(/searching again .* will not find more/i);
     expect(result.instruction).toMatch(/even if you know/i);
     expect(result.instruction).toMatch(/other parts of the user's message.*one "In short:" line first/i);
+    expect(result.instruction).toContain(NO_HEADINGS);
   });
 
   it("names a column that exists but that no document defines", async () => {
