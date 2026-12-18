@@ -51,6 +51,19 @@ describe("conversational search tools", () => {
     expect(content).toMatchObject({ outcome: "ok", next: { action: "show" }, text: expect.stringContaining("Showing") });
   });
 
+  it("update_search after a change starts the reply by saying what changed", async () => {
+    const tools = createTools(fakeDeps(3), "chat-a");
+    const first = await tools.update_search.execute("t1", irvineMessage);
+    expect(details(first).instruction).not.toMatch(/what changed/);
+    const result = await tools.update_search.execute("t2", {
+      text: "only houses, not condos",
+      attempt: 1,
+      types: [{ value: "SingleFamilyResidence", evidence: "houses" }],
+    });
+    expect(details(result).instruction).toMatch(/^This changed the earlier search\. Start with one short sentence that says what changed/);
+    expect(details(result).instruction).toContain(KEEP_CARDS);
+  });
+
   it("show_listings reads the saved search for its session", async () => {
     const deps = fakeDeps(7);
     await createTools(deps, "chat-a").update_search.execute("t1", irvineMessage);

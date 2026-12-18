@@ -37,14 +37,12 @@ description is already saved. A new description replaces the old one.
 ## 2. Act on `outcome`
 
 - **`ok`**: follow `instruction`. Send `text` exactly as returned (keep each
-  card's bold number-and-address line, labeled lines and line breaks). Right
-  under each card's address line, add one sentence on why it matched, ending
-  with a phrase copied exactly from that card's `remarks` in `matches` (same
-  `n`), in plain double quotes (never backticks): This home in Sampleton is "steps from the sand". Nothing
-  after the quote. Never quote anything about who lives nearby, families or
-  kids, safety, schools or places of worship; pick another phrase or leave the
-  sentence out. Then offer to change the description or a filter, or to show
-  what similar homes sold for.
+  card's bold number-and-address line, labeled lines and line breaks). Each
+  card already has a `Why it matched: "…"` line under its address, copied from
+  that listing's description by the tool: keep it, and add no why-sentences of
+  your own. If `text` starts by saying no description clearly mentions the
+  wish, keep that line first. Then offer to change the description or a filter,
+  or to show what similar homes sold for.
 - **`no_strong_match`** / **`no_candidates`**: say so in one sentence and offer
   what `instruction` says.
 - **`needs_wishes`**: ask what kind of home they want, in their own words.
@@ -82,7 +80,7 @@ Call `mls_semantic_search` with `cities` Sampleton, `maxPrice` 1500000 and
 Here are the closest matches in Sampleton under $1.5M:
 
 **1. 12 Example Ave, Sampleton 90000**
-   This home in Sampleton has "original built-ins and woodwork throughout"
+   Why it matched: "original built-ins and woodwork throughout"
    Price: $1,200,000
    ...
 

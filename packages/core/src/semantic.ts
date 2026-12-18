@@ -1,7 +1,8 @@
 // Search by description: the chat's filters pick the candidates, then the
 // buyer's `wishes` rank them by meaning. Sensitive wishes are declined before
 // anything is saved, queried or sent to the embedding provider.
-import { KEEP_CARDS, formatCard, type ListingRow } from "./cards.ts";
+import { CARD_INDENT, KEEP_CARDS, formatCard, type ListingRow } from "./cards.ts";
+import { whyQuote } from "./why-quote.ts";
 import { checkedEmbed, type Embedder } from "./embedder.ts";
 import { stripContacts } from "./embedding-text.ts";
 import type { Outcome, ResolvedFilters } from "./filters.ts";
@@ -72,19 +73,24 @@ const DECLINE: Record<SensitiveTopic, string> = {
 };
 
 const ANSWER =
-  `Send \`text\` as it is (the numbered cards). ${KEEP_CARDS} The one addition: right under each card's address line, add ` +
-  "one sentence saying why it matched, in the form This home in <its city> <a few plain words> \"<a short phrase copied " +
-  "exactly from that listing's `remarks`>\", ending with the quote, in plain double quotes with no backticks (for example: This home in Sampleton is \"steps from " +
-  "the sand\"). The phrase relates to `matchedOn`. These are the nearest listings, not proof: if a " +
-  "listing's remarks don't show what `matchedOn` asks for, leave its sentence out, and if none of them shows it, say no " +
-  "listing clearly has it and these are the closest. Never quote remarks about who lives nearby, " +
-  "families or kids, safety, schools or places of worship: pick another phrase, or leave the sentence out. Never say a " +
-  "listing has something its card or remarks don't show. If fewer than 5 came back, say these were the only strong " +
-  "matches. These are the top matches: if the user asks for more, ask them to describe it differently or change a filter.";
+  `Send \`text\` as it is (the numbered cards). ${KEEP_CARDS} Each card's "Why it matched" line is copied from that ` +
+  "listing's own description: keep it exactly, and add no other why-sentences. If `text` starts by saying no description clearly " +
+  "mentions the wish, keep that line first. Never say a listing has something its card or remarks don't show. If fewer than 5 came " +
+  "back, say these were the only strong matches. These are the top matches: if the user asks for more, ask them to describe it " +
+  "differently or change a filter.";
 
 const IGNORED =
   "First say in one sentence that you can't match on what to avoid (list `ignored`), and where a filter covers it, " +
   "offer to set it with update_search (no HOA → maxHoa 0; not a condo → excludeTypes). ";
+
+const WHY = "Why it matched: ";
+
+/** Puts the quote right under the card's address line. */
+function withWhy(card: string, quote: string | undefined): string {
+  if (!quote) return card;
+  const [address, ...rest] = card.split("\n");
+  return [address, `${CARD_INDENT}${WHY}"${quote}"`, ...rest].join("\n");
+}
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -214,7 +220,7 @@ async function search(deps: SemanticDeps, sessionKey: string, input: Extraction,
       // The same home listed twice, or a near-copy, is shown once.
       if (shown.some((earlier) => similarRemarks(earlier, remarks))) continue;
       shown.push(remarks);
-      matches.push({ listingId: id, card: formatCard(row, matches.length + 1), remarks: remarks.slice(0, MATCH_REMARKS_CHARS), score: scores.get(id)! });
+      matches.push({ listingId: id, card: withWhy(formatCard(row, matches.length + 1), whyQuote(remarks, positive)), remarks: remarks.slice(0, MATCH_REMARKS_CHARS), score: scores.get(id)! });
       if (matches.length === SEMANTIC_RESULTS) break;
     }
   }
@@ -234,7 +240,9 @@ async function search(deps: SemanticDeps, sessionKey: string, input: Extraction,
     outcome: "ok",
     matchedOn: positive,
     matches,
-    text: matches.map((m) => m.card).join("\n\n"),
+    text:
+      (matches.some((m) => m.card.includes(WHY)) ? "" : `No listing's description clearly mentions "${positive}"; these are the closest:\n\n`) +
+      matches.map((m) => m.card).join("\n\n"),
     instruction: (negative.length ? IGNORED : "") + ANSWER,
   };
 }

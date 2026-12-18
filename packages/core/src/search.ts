@@ -4,7 +4,7 @@
 // functions with the chat's session key.
 import { formatComps, formatPage, summarizeComps, type CompsSummary, type ListingRow, type SoldRow } from "./cards.ts";
 import type { Db } from "./db.ts";
-import type { Extraction, ResolvedFilters, ResolveResult } from "./filters.ts";
+import { FILTER_FIELDS, type Extraction, type ResolvedFilters, type ResolveResult } from "./filters.ts";
 import { applyUpdate } from "./merge.ts";
 import { planNext, type Counter, type NextAction } from "./planner.ts";
 import { decideOutcome, resolveExtraction, summarize } from "./resolve.ts";
@@ -16,7 +16,24 @@ import type { Vocabulary } from "./vocab.ts";
 export type SearchDeps = { store: SearchStore; db: Db; counter: Counter; vocab: Vocabulary };
 
 /** The checked update plus the whole saved search and what to do next. */
-export type UpdateResult = ResolveResult & { saved: ResolvedFilters; next?: NextAction; text?: string };
+export type UpdateResult = ResolveResult & {
+  saved: ResolvedFilters;
+  next?: NextAction;
+  text?: string;
+  /** True when this message changed an earlier search; false for a new one. */
+  refined?: boolean;
+};
+
+/**
+ * A message that names a city and something more ("3 bed homes in Pasadena
+ * under $1.5M") is a new search, so filters from an earlier one (a pool, a
+ * description) don't carry over unseen. A city alone ("what about Irvine?")
+ * or no city ("only houses") changes the earlier search.
+ */
+export function startsNewSearch(update: ResolvedFilters): boolean {
+  if (!update.cities?.length) return false;
+  return FILTER_FIELDS.some((field) => field !== "cities" && update[field] !== undefined);
+}
 
 const NO_SEARCH = "There's no current search yet. Tell me what you're looking for (a city, budget or type of home).";
 
@@ -60,9 +77,11 @@ export function saveUpdate(
   }
   const resolved = resolveExtraction(realText ? { ...input, text: realText } : input, deps.vocab);
   // resolved.filters holds only the fields that passed their checks.
-  const saved = applyUpdate(deps.store.get(sessionKey)?.filters, resolved.filters, input.remove ?? [], input.reset ?? false);
+  const before = deps.store.get(sessionKey)?.filters;
+  const fresh = (input.reset ?? false) || startsNewSearch(resolved.filters);
+  const saved = applyUpdate(before, resolved.filters, input.remove ?? [], fresh);
   deps.store.save(sessionKey, saved);
-  return { ...resolved, saved, summary: summarize(saved) };
+  return { ...resolved, saved, summary: summarize(saved), refined: !fresh && !!before };
 }
 
 export async function updateSearch(

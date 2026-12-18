@@ -193,6 +193,11 @@ export function nextInstruction(next: NextAction | undefined): string | undefine
   }
 }
 
+/** Put before the cards when a message changed the earlier search ("only houses, not condos"). */
+const CHANGED =
+  "This changed the earlier search. Start with one short sentence that says what changed, in plain words " +
+  "(for example: \"Here are only the houses now, no condos:\"), then: ";
+
 /** Records a real inbound message for its chat (OpenClaw's message_received hook). */
 export function recordInbound(
   messages: MessageLog,
@@ -297,7 +302,9 @@ export function createTools(
             ? `This chat's search is by description ("${wishes}"). The change is saved; now call mls_semantic_search with the same fields you just sent, so the homes stay ranked by that description. Do not show or ask about anything from this result.`
             : result.outcome === "needs_retry"
               ? retryInstruction("update_search", result.issues)
-              : nextInstruction(result.next);
+              : result.refined && result.next?.action === "show"
+                ? CHANGED + nextInstruction(result.next)
+                : nextInstruction(result.next);
           const decline = declineFirst(messages?.latest(key), params, instruction);
           const details = { ...result, ...(wishes ? { next: undefined, text: undefined } : {}), instruction, ...decline };
           logForEval("update_search", key, params, details);
