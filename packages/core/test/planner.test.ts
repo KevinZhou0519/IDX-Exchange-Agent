@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { planNext, type Counter, type ResolvedFilters } from "../src/index.ts";
 
-const irvine = { values: ["Irvine"], input: "Irvine", match: "exact" as const, activeListings: 723 };
+const irvine = { values: ["Irvine"], input: "Irvine", match: "exact" as const, activeListings: 600 };
 
 /** A pretend database: counts come from a function of the filters. */
 function fakeCounter(count: (f: ResolvedFilters) => number, overrides: Partial<Counter> = {}): Counter {
@@ -10,17 +10,17 @@ function fakeCounter(count: (f: ResolvedFilters) => number, overrides: Partial<C
     facet: async (_f, facet) =>
       ({
         city: [
-          { value: "Los Angeles", total: 4015 },
-          { value: "San Diego", total: 2198 },
-          { value: "San Jose", total: 1047 },
-          { value: "Irvine", total: 723 },
-          { value: "Palm Desert", total: 598 },
+          { value: "Los Angeles", total: 9000 },
+          { value: "San Diego", total: 8000 },
+          { value: "San Jose", total: 7000 },
+          { value: "Irvine", total: 600 },
+          { value: "Palm Desert", total: 500 },
         ],
         type: [
-          { value: "Condominium", total: 163 },
-          { value: "Townhouse", total: 26 },
-          { value: "SingleFamilyResidence", total: 12 },
-          { value: "ManufacturedOnLand", total: 7 },
+          { value: "Condominium", total: 120 },
+          { value: "Townhouse", total: 40 },
+          { value: "SingleFamilyResidence", total: 30 },
+          { value: "ManufacturedOnLand", total: 10 },
         ],
         beds: [
           { value: 1, total: 20 },
@@ -41,41 +41,41 @@ describe("planNext", () => {
   });
 
   it("asks for the city first", async () => {
-    const next = await planNext({ sources: {} }, fakeCounter(() => 55_212));
-    expect(next).toMatchObject({ action: "ask", total: 55_212, facet: "city" });
+    const next = await planNext({ sources: {} }, fakeCounter(() => 30_000));
+    expect(next).toMatchObject({ action: "ask", total: 30_000, facet: "city" });
     expect(next.action === "ask" && next.options).toHaveLength(5);
-    expect(next.action === "ask" && next.options[0]).toEqual({ label: "Los Angeles (4,015)", total: 4015 });
+    expect(next.action === "ask" && next.options[0]).toEqual({ label: "Los Angeles (9,000)", total: 9000 });
   });
 
   it("then the budget, with real price points and how many homes are at or under each", async () => {
-    const underCap: Record<number, number> = { 900_000: 181, 1_250_000: 362, 2_500_000: 543 };
-    const counter = fakeCounter((f) => (f.maxPrice === undefined ? 723 : underCap[f.maxPrice]));
+    const underCap: Record<number, number> = { 900_000: 150, 1_250_000: 300, 2_500_000: 450 };
+    const counter = fakeCounter((f) => (f.maxPrice === undefined ? 600 : underCap[f.maxPrice]));
     const next = await planNext({ cities: [irvine], sources: {} }, counter);
     expect(next).toEqual({
       action: "ask",
-      total: 723,
+      total: 600,
       facet: "price",
       options: [
-        { label: "up to $900,000 (181)", total: 181 },
-        { label: "up to $1,250,000 (362)", total: 362 },
-        { label: "up to $2,500,000 (543)", total: 543 },
+        { label: "up to $900,000 (150)", total: 150 },
+        { label: "up to $1,250,000 (300)", total: 300 },
+        { label: "up to $2,500,000 (450)", total: 450 },
       ],
     });
   });
 
   it("then the type, with counts", async () => {
-    const next = await planNext({ cities: [irvine], maxPrice: 1_200_000, sources: {} }, fakeCounter(() => 208));
-    expect(next).toMatchObject({ action: "ask", total: 208, facet: "type" });
+    const next = await planNext({ cities: [irvine], maxPrice: 1_200_000, sources: {} }, fakeCounter(() => 200));
+    expect(next).toMatchObject({ action: "ask", total: 200, facet: "type" });
     expect(next.action === "ask" && next.options.slice(0, 2)).toEqual([
-      { label: "Condominium (163)", total: 163 },
-      { label: "Townhouse (26)", total: 26 },
+      { label: "Condominium (120)", total: 120 },
+      { label: "Townhouse (40)", total: 40 },
     ]);
   });
 
   it("then bedrooms", async () => {
     const next = await planNext(
       { cities: [irvine], maxPrice: 2_000_000, types: ["Condominium"], sources: {} },
-      fakeCounter(() => 208),
+      fakeCounter(() => 200),
     );
     expect(next).toMatchObject({ action: "ask", facet: "beds" });
     expect(next.action === "ask" && next.options.at(-1)).toEqual({ label: "5+ bd (8)", total: 8 });
@@ -84,7 +84,7 @@ describe("planNext", () => {
   it("skips a facet with one option", async () => {
     const next = await planNext(
       { cities: [irvine], maxPrice: 1_200_000, sources: {} },
-      fakeCounter(() => 208, { facet: async (_f, facet) => (facet === "type" ? [{ value: "Condominium", total: 208 }] : [{ value: 2, total: 100 }, { value: 3, total: 108 }]) }),
+      fakeCounter(() => 200, { facet: async (_f, facet) => (facet === "type" ? [{ value: "Condominium", total: 200 }] : [{ value: 2, total: 100 }, { value: 3, total: 100 }]) }),
     );
     expect(next).toMatchObject({ action: "ask", facet: "beds" });
   });
