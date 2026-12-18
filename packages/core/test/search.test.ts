@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createMemoryStore,
+  searchKey,
   showListings,
   showSoldComps,
   updateSearch,
@@ -13,7 +14,8 @@ import {
 } from "../src/index.ts";
 import { fixtureVocab } from "./fixtures/vocab.ts";
 
-const listing = (address: string, price: number): ListingRow => ({
+const listing = (address: string, price: number, id = address): ListingRow => ({
+  L_ListingID: id,
   L_Address: address,
   L_City: "Irvine",
   L_Zip: "92618",
@@ -52,7 +54,7 @@ function deps(total: number) {
       queries.push(q);
       if (q.sql.includes("FROM california_sold")) return [sale] as T[];
       const offset = Number(q.params.at(-1));
-      const rows = Array.from({ length: total }, (_, i) => listing(`${i + 1} Main St`, 900_000 + i));
+      const rows = Array.from({ length: total }, (_, i) => listing(`${i + 1} Main St`, 900_000 + i, `L${i + 1}`));
       return rows.slice(offset, offset + 5) as T[];
     },
     close: async () => {},
@@ -250,5 +252,74 @@ describe("showSoldComps", () => {
     const comps = await showSoldComps(d, "chat-new");
     expect(comps.summary).toBeNull();
     expect(comps.text).toMatch(/what you're looking for/);
+  });
+});
+
+describe("cards shown", () => {
+  const earlier = [{ n: 1, listingId: "EARLIER" }];
+
+  it("updateSearch saves the cards it shows, numbered as printed", async () => {
+    const { deps: d } = deps(3);
+    const { saved } = await updateSearch(d, "chat-a", { text: "homes in Irvine", attempt: 1, cities: [irvine] });
+    const search = searchKey(saved);
+    expect(d.store.getShown("chat-a")).toEqual([
+      { n: 1, listingId: "L1", search },
+      { n: 2, listingId: "L2", search },
+      { n: 3, listingId: "L3", search },
+    ]);
+  });
+
+  it("showListings saves the page it shows, with the numbers on the cards", async () => {
+    const { deps: d } = deps(7);
+    const { saved } = await updateSearch(d, "chat-a", { text: "homes in Irvine", attempt: 1, cities: [irvine] });
+    await showListings(d, "chat-a", 2);
+    const search = searchKey(saved);
+    expect(d.store.getShown("chat-a")).toEqual([
+      { n: 6, listingId: "L6", search },
+      { n: 7, listingId: "L7", search },
+    ]);
+  });
+
+  it("a page past the end keeps the last cards shown", async () => {
+    const { deps: d } = deps(7);
+    await updateSearch(d, "chat-a", { text: "homes in Irvine", attempt: 1, cities: [irvine] });
+    await showListings(d, "chat-a", 2);
+    await showListings(d, "chat-a", 3);
+    expect(d.store.getShown("chat-a").map((c) => c.n)).toEqual([6, 7]);
+  });
+
+  it("asking a question keeps the last cards shown", async () => {
+    const { deps: d } = deps(723);
+    d.store.saveShown("chat-a", earlier);
+    await updateSearch(d, "chat-a", { text: "homes in Irvine", attempt: 1, cities: [irvine] });
+    expect(d.store.getShown("chat-a")).toEqual(earlier);
+  });
+
+  it("sold comps are not for sale, so they are never saved as shown", async () => {
+    const { deps: d } = deps(3);
+    await updateSearch(d, "chat-a", { text: "homes in Irvine", attempt: 1, cities: [irvine] });
+    d.store.saveShown("chat-a", earlier);
+    await showSoldComps(d, "chat-a");
+    expect(d.store.getShown("chat-a")).toEqual(earlier);
+  });
+});
+
+describe("a refinement of a search by description", () => {
+  it("saves the change but shows no cards and keeps the last cards shown (the description search shows them)", async () => {
+    const { deps: d } = deps(3);
+    d.store.save("chat-a", { sources: {}, wishes: "a sunny craftsman" });
+    d.store.saveShown("chat-a", [{ n: 1, listingId: "SEMANTIC" }]);
+    const result = await updateSearch(d, "chat-a", { text: "only in Irvine", attempt: 1, cities: [irvine] });
+    expect(result.saved).toMatchObject({ wishes: "a sunny craftsman", cities: [{ values: ["Irvine"] }] });
+    expect(result.next).toBeUndefined();
+    expect(result.text).toBeUndefined();
+    expect(d.store.getShown("chat-a")).toEqual([{ n: 1, listingId: "SEMANTIC" }]);
+  });
+
+  it("a reset starts a filter search, which shows cards again", async () => {
+    const { deps: d } = deps(3);
+    d.store.save("chat-a", { sources: {}, wishes: "a sunny craftsman" });
+    const result = await updateSearch(d, "chat-a", { text: "homes in Irvine", attempt: 1, cities: [irvine], reset: true });
+    expect(result.next).toMatchObject({ action: "show" });
   });
 });

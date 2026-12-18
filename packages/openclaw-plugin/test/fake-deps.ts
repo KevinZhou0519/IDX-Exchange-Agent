@@ -1,8 +1,8 @@
-import { createMemoryStore, type Counter, type Db, type ListingRow, type MarketSaleRow, type SearchDeps, type Sql } from "@idx/core";
+import { createMemoryStore, fakeEmbedder, type Counter, type Db, type ListingRow, type MarketSaleRow, type KnowledgeBase, type SemanticDeps, type Sql } from "@idx/core";
 import { fixtureVocab } from "../../core/test/fixtures/vocab.ts";
 
 const row = (n: number): ListingRow => ({
-  L_Address: `${n} Main St`, L_City: "Irvine", L_Zip: "92618", L_SystemPrice: 900_000 + n, L_Keyword2: 3,
+  L_ListingID: `L${n}`, L_Address: `${n} Main St`, L_City: "Irvine", L_Zip: "92618", L_SystemPrice: 900_000 + n, L_Keyword2: 3,
   LM_Dec_3: "2.0", LM_Int2_3: 1500, AssociationFee: null, PoolPrivateYN: null, ViewYN: null, PhotoCount: 10,
   DaysOnMarket: 5, YearBuilt: 2000, L_DisplayId: String(n), PreviousListPrice: null, L_Remarks: null,
 });
@@ -12,8 +12,11 @@ const sale = (n: number): MarketSaleRow => ({
   DaysOnMarket: 20, CloseDate: `2026-0${4 + (n % 5)}-10`, PostalCode: "92618", PropertySubType: "Condominium",
 });
 
-/** Search services with a pretend database holding `total` matching listings (and 40 sales for market reports). */
-export function fakeDeps(total: number): SearchDeps & { queries: Sql[] } {
+/**
+ * Search services with a pretend database holding `total` matching listings (and 40 sales for market
+ * reports). There are no listing vectors, so search by description is unavailable unless a test adds them.
+ */
+export function fakeDeps(total: number): SemanticDeps & { knowledge: () => KnowledgeBase | null; queries: Sql[] } {
   const queries: Sql[] = [];
   const db: Db = {
     async query<T>(q: Sql) {
@@ -32,5 +35,5 @@ export function fakeDeps(total: number): SearchDeps & { queries: Sql[] } {
     facet: async () => [{ value: "Condominium", total: 120 }, { value: "Townhouse", total: 40 }],
     priceQuartiles: async () => [900_000, 1_250_000, 2_500_000],
   };
-  return { store: createMemoryStore(), db, counter, vocab: fixtureVocab, queries };
+  return { store: createMemoryStore(), db, counter, vocab: fixtureVocab, embedder: fakeEmbedder(16), vectors: () => null, knowledge: () => null, queries };
 }

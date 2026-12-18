@@ -47,3 +47,13 @@ export function dataWindow(): Sql {
     params: [],
   };
 }
+
+/** The cities with the most sales up to today, most first: which market summaries to keep. */
+export function topSoldCities(limit: number): Sql {
+  return {
+    sql:
+      "SELECT City AS city, COUNT(*) AS sales FROM california_sold WHERE City IS NOT NULL AND City <> '' AND CloseDate <= CURDATE() " +
+      "GROUP BY City ORDER BY sales DESC, City LIMIT ?",
+    params: [limit],
+  };
+}

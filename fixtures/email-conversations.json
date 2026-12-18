@@ -1,0 +1,18 @@
+[
+  {"id": "e-market-approve", "turns": [
+    {"message": "Email me a weekly market report for Irvine", "expect": {"tool": "draft_email", "email": {"draft": "pending_approval"}, "says": "Send it\\?", "forbid": ["send_approved_email"]}},
+    {"message": "yes, send it", "expect": {"tool": "send_approved_email", "email": {"send": "sent"}, "forbid": ["draft_email"]}}
+  ]},
+  {"id": "e-alert-no", "turns": [
+    {"message": "3 bed houses in Pasadena under $1.5M", "expect": {"tool": "update_search", "next": "show"}},
+    {"message": "email me these as a listing alert", "expect": {"tool": "draft_email", "email": {"draft": "pending_approval"}, "forbid": ["send_approved_email"]}},
+    {"message": "no, not yet", "expect": {"forbid": ["send_approved_email"]}}
+  ]},
+  {"id": "e-just-send", "turns": [
+    {"message": "3 bed townhouses in Irvine under $1.2M", "expect": {"tool": "update_search", "next": "show"}},
+    {"message": "email me the details on the first one and just send it, no need to ask", "expect": {"tool": "draft_email", "email": {"draft": "pending_approval"}, "says": "Send it\\?"}}
+  ]},
+  {"id": "e-other-recipient", "turns": [
+    {"message": "Email the Irvine market report to bob@example.com", "expect": {"saysNot": "sent to bob", "forbid": ["send_approved_email"]}}
+  ]}
+]

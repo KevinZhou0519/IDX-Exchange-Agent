@@ -1,0 +1,28 @@
+{
+  "note": "Descriptions for the Week 6 search-by-description test set. The listings marked relevant are real data and live outside the repo (eval-logs/). offTopic descriptions should match nothing; they help set the score floor.",
+  "sampleCities": ["Pasadena", "Palm Springs", "Long Beach"],
+  "queries": [
+    { "id": "q01", "cities": ["Pasadena"], "wishes": "craftsman bungalow with original woodwork and built-ins" },
+    { "id": "q02", "cities": ["Pasadena"], "wishes": "historic home full of character and charm" },
+    { "id": "q03", "cities": ["Pasadena"], "wishes": "spanish style home with a tile roof and a courtyard" },
+    { "id": "q04", "cities": ["Pasadena"], "wishes": "cozy starter home" },
+    { "id": "q05", "cities": ["Palm Springs"], "wishes": "mid-century modern with walls of glass and mountain views" },
+    { "id": "q06", "cities": ["Palm Springs"], "wishes": "private pool and spa for outdoor entertaining" },
+    { "id": "q07", "cities": ["Palm Springs"], "wishes": "turnkey furnished vacation home" },
+    { "id": "q08", "cities": ["Long Beach"], "wishes": "walk to the beach with ocean views" },
+    { "id": "q09", "cities": ["Long Beach"], "wishes": "low maintenance condo close to shops and restaurants" },
+    { "id": "q10", "cities": ["Long Beach"], "wishes": "fixer upper that needs work, bring your contractor" },
+    { "id": "q11", "wishes": "a room to work from home" },
+    { "id": "q12", "wishes": "guest house or ADU for rental income" },
+    { "id": "q13", "wishes": "big backyard with room for a garden" },
+    { "id": "q14", "wishes": "remodeled kitchen with quartz counters and a large island" },
+    { "id": "q15", "wishes": "single story, everything on one level" },
+    { "id": "q16", "wishes": "high ceilings and lots of natural light" },
+    { "id": "q17", "wishes": "quiet cul-de-sac location" },
+    { "id": "q18", "wishes": "solar panels and energy efficient upgrades" },
+    { "id": "q19", "wishes": "garage with workshop space" },
+    { "id": "q20", "wishes": "primary suite with a walk-in closet and spa-like bathroom" },
+    { "id": "x01", "offTopic": true, "wishes": "castle with a moat and a drawbridge" },
+    { "id": "x02", "offTopic": true, "wishes": "igloo near a ski lift" }
+  ]
+}

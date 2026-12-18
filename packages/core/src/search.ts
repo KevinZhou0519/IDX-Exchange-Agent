@@ -20,23 +20,36 @@ export type UpdateResult = ResolveResult & { saved: ResolvedFilters; next?: Next
 
 const NO_SEARCH = "There's no current search yet. Tell me what you're looking for (a city, budget or type of home).";
 
-async function pageText(deps: SearchDeps, filters: ResolvedFilters, page: number, total: number): Promise<string> {
+/** Identifies a saved search's results (its filters), so cards it listed can be told from cards of a later search. */
+export function searchKey(filters: ResolvedFilters): string {
+  const { sources: _sources, ...rest } = filters;
+  return JSON.stringify(rest);
+}
+
+/** One page of cards; the cards it shows become the chat's last cards shown. */
+async function pageText(deps: SearchDeps, sessionKey: string, filters: ResolvedFilters, page: number, total: number): Promise<string> {
   if (total === 0) return "No listings match the current search.";
   if ((page - 1) * PAGE_SIZE >= total) return `No more results — that was all ${total}.`;
   const rows = await deps.db.query<ListingRow>(listingsPage(filters, page));
+  const first = (page - 1) * PAGE_SIZE + 1;
+  const search = searchKey(filters);
+  const shown = rows.flatMap((row, i) => (row.L_ListingID ? [{ n: first + i, listingId: row.L_ListingID, search }] : []));
+  if (shown.length) deps.store.saveShown(sessionKey, shown);
   return formatPage(rows, page, total);
 }
 
 /**
+ * Checks the update, merges it into the chat's saved search and saves it,
+ * without deciding what to do next. Shared by the filter and semantic searches.
  * `realText` is the user's actual message when the plugin captured it; quotes
  * are then checked against it instead of the model's copy in `input.text`.
  */
-export async function updateSearch(
-  deps: SearchDeps,
+export function saveUpdate(
+  deps: Pick<SearchDeps, "store" | "vocab">,
   sessionKey: string,
   input: Extraction,
   realText?: string,
-): Promise<UpdateResult> {
+): UpdateResult {
   const invalid = validateExtraction(input);
   if (invalid.length) {
     // Misnamed or malformed fields: change nothing, so the retry starts clean.
@@ -49,10 +62,22 @@ export async function updateSearch(
   // resolved.filters holds only the fields that passed their checks.
   const saved = applyUpdate(deps.store.get(sessionKey)?.filters, resolved.filters, input.remove ?? [], input.reset ?? false);
   deps.store.save(sessionKey, saved);
-  const result: UpdateResult = { ...resolved, saved, summary: summarize(saved) };
-  if (resolved.outcome === "ok" || resolved.outcome === "needs_confirmation") {
+  return { ...resolved, saved, summary: summarize(saved) };
+}
+
+export async function updateSearch(
+  deps: SearchDeps,
+  sessionKey: string,
+  input: Extraction,
+  realText?: string,
+): Promise<UpdateResult> {
+  const result = saveUpdate(deps, sessionKey, input, realText);
+  const { outcome, saved } = result;
+  // A refinement of a search by description: the description search shows the homes, ranked; no cards from here.
+  const byDescription = !!saved.wishes && !(input as Partial<Extraction> | null)?.reset;
+  if (!byDescription && (outcome === "ok" || outcome === "needs_confirmation")) {
     result.next = await planNext(saved, deps.counter);
-    if (result.next.action === "show") result.text = await pageText(deps, saved, 1, result.next.total);
+    if (result.next.action === "show") result.text = await pageText(deps, sessionKey, saved, 1, result.next.total);
   }
   return result;
 }
@@ -68,7 +93,7 @@ export async function showListings(
   if (!saved) return { total: 0, text: NO_SEARCH };
   deps.store.save(sessionKey, saved.filters); // activity keeps the search alive
   const total = await deps.counter.count(saved.filters);
-  return { total, text: await pageText(deps, saved.filters, page, total) };
+  return { total, text: await pageText(deps, sessionKey, saved.filters, page, total) };
 }
 
 export async function showSoldComps(

@@ -47,13 +47,19 @@ describe("planNext", () => {
     expect(next.action === "ask" && next.options[0]).toEqual({ label: "Los Angeles (9,000)", total: 9000 });
   });
 
-  it("then the budget, with real price points", async () => {
-    const next = await planNext({ cities: [irvine], sources: {} }, fakeCounter(() => 600));
+  it("then the budget, with real price points and how many homes are at or under each", async () => {
+    const underCap: Record<number, number> = { 900_000: 150, 1_250_000: 300, 2_500_000: 450 };
+    const counter = fakeCounter((f) => (f.maxPrice === undefined ? 600 : underCap[f.maxPrice]));
+    const next = await planNext({ cities: [irvine], sources: {} }, counter);
     expect(next).toEqual({
       action: "ask",
       total: 600,
       facet: "price",
-      options: [{ label: "$900,000" }, { label: "$1,250,000" }, { label: "$2,500,000" }],
+      options: [
+        { label: "up to $900,000 (150)", total: 150 },
+        { label: "up to $1,250,000 (300)", total: 300 },
+        { label: "up to $2,500,000 (450)", total: 450 },
+      ],
     });
   });
 

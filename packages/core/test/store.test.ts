@@ -50,6 +50,50 @@ describe.each(stores)("%s store", (_name, make) => {
     store.clear("chat-a");
     expect(store.get("chat-a")).toBeUndefined();
   });
+
+  describe("shown cards", () => {
+    const page = [
+      { n: 1, listingId: "L1" },
+      { n: 2, listingId: "L2" },
+    ];
+
+    it("round-trips the last cards shown", () => {
+      const store = make(() => 1_000);
+      store.saveShown("chat-a", page);
+      expect(store.getShown("chat-a")).toEqual(page);
+    });
+
+    it("replaces them on the next save", () => {
+      const store = make(() => 1_000);
+      store.saveShown("chat-a", page);
+      store.saveShown("chat-a", [{ n: 6, listingId: "L6" }]);
+      expect(store.getShown("chat-a")).toEqual([{ n: 6, listingId: "L6" }]);
+    });
+
+    it("is empty for a chat that saw none, and separate per chat", () => {
+      const store = make(() => 1_000);
+      store.saveShown("chat-a", page);
+      expect(store.getShown("chat-b")).toEqual([]);
+    });
+
+    it("forgets them after 24 hours", () => {
+      let now = 1_000;
+      const store = make(() => now);
+      store.saveShown("chat-a", page);
+      now += SEARCH_EXPIRY_MS;
+      expect(store.getShown("chat-a")).toEqual(page);
+      now += 1;
+      expect(store.getShown("chat-a")).toEqual([]);
+    });
+
+    it("clear removes them with the search", () => {
+      const store = make(() => 1_000);
+      store.save("chat-a", search);
+      store.saveShown("chat-a", page);
+      store.clear("chat-a");
+      expect(store.getShown("chat-a")).toEqual([]);
+    });
+  });
 });
 
 describe("sqlite store", () => {

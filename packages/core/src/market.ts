@@ -1,9 +1,11 @@
 // The market math: cleans a city's sales and turns them into a report of
 // aggregates only. The model quotes these numbers; it never computes its own.
 // marketReport() is the service behind the market_report tool.
+import { NO_HEADINGS } from "./cards.ts";
 import type { Db } from "./db.ts";
 import { activeByType, citySales, dataWindow, type MarketSaleRow } from "./market-sql.ts";
 import { matchCity } from "./match.ts";
+import { median } from "./median.ts";
 import type { SearchDeps } from "./search.ts";
 
 /** Sale ÷ asking outside this range is a typo (a price entered wrong), not a deal. */
@@ -63,13 +65,6 @@ const MONTH_NAMES = [
 ];
 
 const round = (n: number, digits = 0) => Number(n.toFixed(digits));
-
-function median(values: number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
 
 const share = (hits: number, of: number) => (of ? round((100 * hits) / of, 1) : null);
 const positive = (n: number | null): n is number => n !== null && n > 0;
@@ -151,7 +146,7 @@ function trend(from: number | null, to: number | null): Trend | null {
 }
 
 const monthName = (month: string) => `${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
-const dateName = (date: string) => `${MONTH_NAMES[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}, ${date.slice(0, 4)}`;
+export const dateName = (date: string) => `${MONTH_NAMES[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}, ${date.slice(0, 4)}`;
 
 /** The full market report for one city. `active` is homes for sale now, by type. */
 export function buildReport(
@@ -251,7 +246,9 @@ const ANSWER =
   "not financial advice. Here's what it shows.\" With 4 or more bullets (comparisons too), put before the bullets, one sentence " +
   "starting \"In short:\". Then short bullets in plain words (\"buyers paid about 98% of the asking price\", \"homes took about " +
   "24 days to sell\"). Supply: \"<activeListings> homes are for sale now. At the current pace of about <salesPerMonth> " +
-  "sales a month, it would take about <monthsOfSupply> months to sell them all.\" Any follow-up question last.";
+  "sales a month, it would take about <monthsOfSupply> months to sell them all.\" Any follow-up question last. " +
+  "If your reply also answers other parts of the user's message, give one \"In short:\" line first that covers every part, then the parts in the order the user asked. " +
+  NO_HEADINGS;
 
 const refuse = (outcome: "needs_city" | "needs_retry" | "too_many", instruction: string): MarketResult => ({
   outcome,
@@ -262,7 +259,7 @@ const refuse = (outcome: "needs_city" | "needs_retry" | "too_many", instruction:
 
 /** The sold data's date range never changes while the gateway runs, so it is read once per database. */
 const windows = new WeakMap<Db, Promise<{ first: string; last: string }>>();
-function windowOf(db: Db): Promise<{ first: string; last: string }> {
+export function windowOf(db: Db): Promise<{ first: string; last: string }> {
   let window = windows.get(db);
   if (!window) {
     window = db.query<{ first: string; last: string }>(dataWindow()).then(([row]) => row);
@@ -272,14 +269,31 @@ function windowOf(db: Db): Promise<{ first: string; last: string }> {
   return window;
 }
 
+/** Names the model sometimes uses for one city instead of `cities`. */
+const CITY_ALIASES = ["city", "location", "area", "query", "city_name"];
+
+/** A city written as a string or as {value: "…"} (the update_search style). */
+function cityText(value: unknown): string | null {
+  const text = typeof value === "string" ? value : (value as { value?: unknown } | null)?.value;
+  return typeof text === "string" && text.trim() ? text.trim() : null;
+}
+
 /**
- * City names from the tool call, or the saved search's cities when none are
- * named (including a call with no arguments); null when the input is malformed.
+ * City names from the tool call (`cities`, or one city under another name),
+ * or the saved search's cities when the call names none; null when the input
+ * is malformed or only has arguments we can't read.
  */
 function requestedPlaces(deps: SearchDeps, sessionKey: string, input: unknown): string[] | { values: string[] }[] | null {
   if (input !== undefined && input !== null && typeof input !== "object") return null;
-  const cities = (input as { cities?: unknown } | null | undefined)?.cities;
+  const args = (input ?? {}) as Record<string, unknown>;
+  const cities = args.cities;
   if (cities === undefined || cities === null || (Array.isArray(cities) && cities.length === 0)) {
+    for (const key of CITY_ALIASES) {
+      const city = cityText(args[key]);
+      if (city) return [city];
+    }
+    const others = Object.entries(args).filter(([key, value]) => key !== "cities" && value !== undefined && value !== null);
+    if (others.length) return null;
     return (deps.store.get(sessionKey)?.filters.cities ?? []).map((c) => ({ values: c.values }));
   }
   if (!Array.isArray(cities) || !cities.every((c) => typeof c === "string" && c.trim())) return null;
