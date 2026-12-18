@@ -6,6 +6,7 @@ import { stripContacts } from "./embedding-text.ts";
 import { dateName, windowOf } from "./market.ts";
 import { matchCity } from "./match.ts";
 import { priceCheck, sizeBand, type PriceCheck } from "./price-check.ts";
+import { compareFeatures, featureSections, homeFeatures, type SaleFeatures } from "./price-features.ts";
 import { vectorOf, type VectorIndex } from "./rank.ts";
 import { scoreCandidate, similarBecause, withinPriceCap, type Facts, type Points } from "./recommend-score.ts";
 import { similarRemarks } from "./relevance.ts";
@@ -20,6 +21,7 @@ export type TargetRow = ListingRow & {
   L_Type_: string | null;
   LMD_MP_Latitude?: number | string | null;
   LMD_MP_Longitude?: number | string | null;
+  LotSizeSquareFeet?: number | string | null;
 };
 
 export type TargetCandidate = { address: string; city: string; mls: string };
@@ -191,7 +193,7 @@ const NEARBY_MILES = [1, 2, 3];
 const NEARBY_MIN_SALES = 10;
 const EARTH_RADIUS_MILES = 3958.8;
 
-type NearbySale = { ClosePrice: number; LivingArea: number; Latitude: number | string; Longitude: number | string };
+type NearbySale = SaleFeatures & { ClosePrice: number; LivingArea: number; Latitude: number | string; Longitude: number | string };
 type Point = { lat: number; lon: number };
 
 /** Straight-line distance in miles (haversine). */
@@ -251,10 +253,11 @@ export function priceCheckSentence(check: PriceCheck, address: string, city: str
         check.direction === "about"
           ? `about the same as the typical ${dollars(check.medianPerSqft)} per sq ft`
           : `about ${Math.abs(check.diffPct)}% ${check.direction} the typical ${dollars(check.medianPerSqft)} per sq ft`;
-      return (
+      const sentence =
         `Price check: ${address} is asking ${dollars(check.askingPerSqft)} per sq ft, ${compared} of ${check.sales} similar homes ` +
-        `sold ${placePhrase(check.area, city)} (${dateRange(check.from, check.to)}). ${NOT_APPRAISAL}`
-      );
+        `sold ${placePhrase(check.area, city)} (${dateRange(check.from, check.to)}).`;
+      const sections = check.features ? featureSections(check.features, check.sales) : "";
+      return sections ? `${sentence}\n\n${sections}\n\n${NOT_APPRAISAL}` : `${sentence} ${NOT_APPRAISAL}`;
     }
     case "too_few":
       return `Price check: only ${check.sales} similar ${check.sales === 1 ? "home has" : "homes have"} sold ${placePhrase(check.area, city)} in the data, too few to compare its price with.`;
@@ -282,11 +285,12 @@ async function checkPrice(deps: RecommendDeps, target: TargetRow, names: string[
       const near = away.filter((a) => a.miles <= miles).map((a) => a.sale);
       if (near.length < NEARBY_MIN_SALES) continue;
       const check = priceCheck({ price, sqft }, near, window);
-      if (check.outcome === "ok") return { ...check, area: { miles, city } };
+      if (check.outcome === "ok") return { ...check, area: { miles, city }, features: compareFeatures(homeFeatures(target), near) };
     }
   }
-  const inCity = await deps.db.query<{ ClosePrice: number; LivingArea: number }>(similarSales(names, target.L_Type_, min, max));
+  const inCity = await deps.db.query<SaleFeatures & { ClosePrice: number; LivingArea: number }>(similarSales(names, target.L_Type_, min, max));
   const check = priceCheck({ price, sqft }, inCity, window);
+  if (check.outcome === "ok") return { ...check, area: { city }, features: compareFeatures(homeFeatures(target), inCity) };
   return check.outcome === "missing" ? check : { ...check, area: { city } };
 }
 
