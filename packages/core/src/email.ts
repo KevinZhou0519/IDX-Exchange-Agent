@@ -3,6 +3,9 @@
 // the user's own yes. The recipient is fixed by configuration (the tools take no
 // address), an email carries at most MAX_EMAIL_ROWS homes, and no error detail
 // (which could hold a login) ever reaches a result.
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { dollars, formatCard, typeWords, type ListingRow } from "./cards.ts";
 import { listingDetails } from "./details.ts";
 import { marketReport, type MarketReport, type Trend } from "./market.ts";
@@ -54,6 +57,41 @@ export function createDraftStore(now: () => number = Date.now): DraftStore {
     markSent(sessionKey, id) {
       const draft = drafts.get(sessionKey)?.find((d) => d.id === id);
       if (draft) draft.status = "sent";
+    },
+  };
+}
+
+/** Drafts in SQLite, so a "yes" still finds its draft after a restart (or in the next CLI run). */
+export function createSqliteDraftStore(path: string, now: () => number = Date.now): DraftStore {
+  mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS email_drafts (id INTEGER PRIMARY KEY AUTOINCREMENT, session_key TEXT NOT NULL, kind TEXT NOT NULL, " +
+      "recipient TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL)",
+  );
+  const insert = db.prepare(
+    "INSERT INTO email_drafts (session_key, kind, recipient, subject, body, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending_approval', ?)",
+  );
+  const pending = db.prepare(
+    "SELECT id, kind, recipient, subject, body, status, created_at FROM email_drafts " +
+      "WHERE session_key = ? AND status = 'pending_approval' AND created_at >= ? ORDER BY id DESC LIMIT 1",
+  );
+  const sent = db.prepare("UPDATE email_drafts SET status = 'sent' WHERE session_key = ? AND id = ?");
+  return {
+    add(sessionKey, draft) {
+      const createdAt = now();
+      const { lastInsertRowid } = insert.run(sessionKey, draft.kind, draft.to, draft.subject, draft.body, createdAt);
+      return { ...draft, id: `d${lastInsertRowid}`, status: "pending_approval", createdAt };
+    },
+    latestPending(sessionKey) {
+      const row = pending.get(sessionKey, now() - DRAFT_EXPIRY_MS) as
+        | { id: number; kind: EmailKind; recipient: string; subject: string; body: string; created_at: number }
+        | undefined;
+      if (!row) return undefined;
+      return { id: `d${row.id}`, kind: row.kind, to: row.recipient, subject: row.subject, body: row.body, status: "pending_approval", createdAt: Number(row.created_at) };
+    },
+    markSent(sessionKey, id) {
+      sent.run(sessionKey, Number(id.replace(/^d/, "")));
     },
   };
 }

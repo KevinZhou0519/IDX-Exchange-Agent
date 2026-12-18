@@ -11,7 +11,7 @@ import { createMailer } from "./mailer.ts";
 import {
   ExtractionSchema,
   KEEP_CARDS,
-  createDraftStore,
+  createSqliteDraftStore,
   draftEmail,
   sendApprovedEmail,
   type EmailDeps,
@@ -566,7 +566,7 @@ export default definePluginEntry({
       // Built by `corepack pnpm knowledge` and `corepack pnpm embed:knowledge`; loaded on the first knowledge question.
       knowledge: knowledgeLoader(join(stateDir, "knowledge", "chunks.json"), join(stateDir, "embeddings.sqlite"), embedder.model, embedder.dimensions),
       // Gmail when EMAIL_USER and EMAIL_PASSWORD are set (to that address only); otherwise a local outbox folder.
-      email: { drafts: createDraftStore(), mailer: createMailer(process.env, join(stateDir, "outbox")) },
+      email: { drafts: createSqliteDraftStore(join(stateDir, "searches.sqlite")), mailer: createMailer(process.env, join(stateDir, "outbox")) },
     };
     // Needs channels.whatsapp.pluginHooks.messageReceived: true to receive
     // WhatsApp messages; without it, quotes are checked against the model's copy.

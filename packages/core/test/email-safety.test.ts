@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_EMAIL_ROWS,
   createDraftStore,
+  createSqliteDraftStore,
   createMemoryStore,
   draftEmail,
   isApproval,
@@ -200,5 +201,30 @@ describe("sending needs the user's yes in a later message", () => {
 describe("isApproval", () => {
   it("reads a plain yes", () => {
     for (const yes of ["yes", "Yes!", "yep", "ok send it", "send it", "go ahead", "approve", "approved", "confirm", "sure, send", "👍"]) expect(isApproval(yes), yes).toBe(true);
+  });
+});
+
+describe("createSqliteDraftStore", () => {
+  it("keeps drafts across restarts, sends each once, and forgets them after a day", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const path = join(mkdtempSync(join(tmpdir(), "idx-drafts-")), "drafts.sqlite");
+    const clock = { t: 1_000 };
+    const first = createSqliteDraftStore(path, () => clock.t);
+    const draft = first.add("chat", { kind: "market_report", to: OWNER, subject: "S", body: "B" });
+    expect(draft).toMatchObject({ status: "pending_approval", createdAt: 1_000 });
+
+    // The next message runs in a new process.
+    const second = createSqliteDraftStore(path, () => clock.t);
+    expect(second.latestPending("chat")).toEqual(draft);
+    expect(second.latestPending("other-chat")).toBeUndefined();
+    second.markSent("chat", draft.id);
+    expect(createSqliteDraftStore(path, () => clock.t).latestPending("chat")).toBeUndefined();
+
+    const later = second.add("chat", { kind: "listing_alert", to: OWNER, subject: "S2", body: "B2" });
+    expect(later.id).not.toBe(draft.id);
+    clock.t += 25 * 60 * 60 * 1000;
+    expect(second.latestPending("chat")).toBeUndefined();
   });
 });
