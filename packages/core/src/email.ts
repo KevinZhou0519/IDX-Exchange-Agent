@@ -237,6 +237,8 @@ async function compose(deps: EmailDeps, sessionKey: string, kind: EmailKind, fie
 }
 
 const SHOW_DRAFT =
+  "If the user wanted it sent to someone else (a client, a friend), say first that you can email it only to them (`to`), " +
+  "and they can forward it. " +
   "Show the user the draft: who it goes to, the subject and the body, as written. Then ask exactly \"Send it?\" and stop. " +
   "Never call send_approved_email in this turn: only after the user answers yes in their next message. If they want changes, draft again.";
 
