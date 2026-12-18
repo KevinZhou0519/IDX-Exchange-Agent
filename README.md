@@ -20,8 +20,8 @@ WhatsApp; the agent answers from California MLS data: active listings
 | 8 | RAG over MLS field definitions | Done |
 | 9 | Multi-agent orchestration (coordinator) | Done |
 | 10 | WhatsApp communication layer | Done |
-| 11 | Email agents with approval guardrails | Next |
-| 12 | Capstone demo | |
+| 11 | Email agents with approval guardrails | Done |
+| 12 | Capstone demo | Next |
 
 ## How it works (short version)
 
@@ -74,6 +74,15 @@ WhatsApp → OpenClaw Gateway → agent (Gemini) → update_search
    → a part it can't do (the weather, booking tours, its own SQL) gets one line,
      always with what it can do instead
 
+"Email me a weekly market report for Irvine" → draft_email
+   → builds the email (weekly market report, listing alert for the saved
+     search, one listing's summary, or homes like one listing) and saves it as
+     "pending_approval"; the reply shows it and asks "Send it?"; nothing is sent
+   → the user's next message "yes" → send_approved_email: sends only a draft
+     made in an earlier run, only on a plain yes, once, only to the owner's own
+     address (the tools take no address), at most one page of homes;
+     Gmail when EMAIL_USER / EMAIL_PASSWORD are set, else a local outbox folder
+
 On WhatsApp, every card reads the same way:
 
    **2. 12 Example Lane, Sampleton 90000**
@@ -112,7 +121,11 @@ Prerequisites: Node 24.16+, pnpm (via corepack), MySQL 8.4, Python 3.12.
    ```
 4. Copy `.env.example` to `.env` and fill in your keys. The gateway reads
    `~/.openclaw/.env`, so put `GEMINI_API_KEY` there too (search by
-   description needs it to embed each request).
+   description needs it to embed each request). For email, add `EMAIL_USER`
+   (your Gmail address) and `EMAIL_PASSWORD` (a Gmail
+   [app password](https://myaccount.google.com/apppasswords), not your account
+   password); without them, approved emails go to
+   `~/.openclaw/idx-agent/outbox/` instead.
 5. Build the listing vectors (Week 6; about 11 minutes and $3 for every active
    listing; re-runs only embed new or changed listings). Add `--dry-run` first
    to see the count and cost without sending anything:
@@ -141,7 +154,8 @@ Prerequisites: Node 24.16+, pnpm (via corepack), MySQL 8.4, Python 3.12.
      tools: {
        profile: "minimal",
        alsoAllow: ["update_search", "show_listings", "show_sold_comps", "market_report",
-                   "mls_semantic_search", "mls_recommend", "mls_knowledge"],
+                   "mls_semantic_search", "mls_recommend", "listing_details", "mls_knowledge",
+                   "draft_email", "send_approved_email"],
        exec: { security: "deny", ask: "always" },
        elevated: { enabled: false },
      },
@@ -170,10 +184,12 @@ packages/
                            listing text for embeddings, the Gemini embedder, the
                            vector store, the search by description, and
                            recommendations with the price check, and the
-                           document pieces, their search and the knowledge answer
+                           document pieces, their search and the knowledge answer,
+                           listing details, and email drafts with the approval check
   openclaw-plugin/         OpenClaw adapter: update_search, show_listings,
                            show_sold_comps, market_report, mls_semantic_search,
-                           mls_recommend, listing_details and mls_knowledge tools + the
+                           mls_recommend, listing_details, mls_knowledge, draft_email
+                           and send_approved_email tools + the email skill and the
                            property-search, market-stats, semantic-search,
                            recommend, knowledge and coordinator skills
 fixtures/
@@ -188,6 +204,7 @@ fixtures/
   knowledge-conversations.json  knowledge-question conversations for the real agent
   orchestration-conversations.json  messages that need several tools, or ask for
                            things the agent can't do, for the real agent
+  email-conversations.json  draft-then-approve email conversations for the real agent
 scripts/
   setup-db.ts              read-only MySQL user + sold-comps index
   build-vocab.ts           export cities and property types from MySQL (local only)
@@ -233,6 +250,7 @@ Requires Node 24.16+ and an OpenClaw checkout at `~/Developer/openclaw`
 | `corepack pnpm embed:knowledge` | Embed new or changed pieces, never the handbook's (needs `GEMINI_API_KEY`; `--dry-run` shows the count first) |
 | `corepack pnpm eval:knowledge` | Same, for knowledge questions: also checks the right pieces were found, no source line is given, undefined columns are said to be undefined, numbers go to `market_report`, and questions about the agent itself are declined |
 | `corepack pnpm eval:coordinator` | Same, for messages that need several tools: also checks every expected tool was called, the "In short:" line comes first and the parts follow the user's order, and things it can't do are declined; prints the median and longest time for those turns |
+| `corepack pnpm eval:email` | Same, for email: a draft is shown with "Send it?", only a later "yes" sends, a "no" or "just send it" never sends in that turn, and other recipients are refused |
 
 Install the plugin once (from the OpenClaw checkout):
 
