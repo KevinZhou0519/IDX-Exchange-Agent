@@ -126,7 +126,7 @@ const KnowledgeSchema = Type.Object(
 
 const KNOWLEDGE_UNAVAILABLE = {
   outcome: "unavailable",
-  instruction: "Tell the user the reference documents are not available right now and to try again later. Do not answer from memory.",
+  instruction: "Tell the user you can't look that up right now and to try again in a little while. Do not answer from memory.",
 } as const;
 
 export type PluginDeps = SemanticDeps & Pick<KnowledgeDeps, "knowledge">;
@@ -178,7 +178,9 @@ const NO_SESSION = {
 
 const UNAVAILABLE = {
   error: "search_unavailable",
-  instruction: "Tell the user the home data is temporarily unavailable and to try again in a moment. Do not retry now.",
+  instruction:
+    "Say kindly, starting with \"Sorry\", that the home data is temporarily unavailable and to try again in a minute; meanwhile you can still explain " +
+    "terms like escrow or days on market. Do not retry now.",
 } as const;
 
 /** Runs a tool body, turning a missing session or a database failure into a plain instruction. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_HEADINGS, buildKnowledgeBase, fakeEmbedder, knowledgeAnswer, type Embedder, type KnowledgeChunk, type KnowledgeSource, type VectorIndex } from "../src/index.ts";
+import { NOT_COVERED, NO_HEADINGS, buildKnowledgeBase, fakeEmbedder, knowledgeAnswer, type Embedder, type KnowledgeChunk, type KnowledgeSource, type VectorIndex } from "../src/index.ts";
 
 const chunk = (id: string, source: KnowledgeSource, text: string, names: string[] = []): KnowledgeChunk => ({
   id,
@@ -73,7 +73,9 @@ describe("knowledgeAnswer", () => {
   it("says when nothing matches", async () => {
     const result = await knowledgeAnswer(deps(), { question: "zzz qqq" });
     expect(result).toMatchObject({ outcome: "not_found", pieces: [] });
-    expect(result.instruction).toMatch(/don't cover/);
+    // Said like a person at a counter, never "the reference documents".
+    expect(result.instruction).toContain(NOT_COVERED);
+    expect(result.instruction).not.toMatch(/reference documents/i);
   });
 
   it("asks for the question again when it is missing", async () => {

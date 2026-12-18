@@ -239,6 +239,9 @@ describe("robustness", () => {
     const update = await tools.update_search.execute("t1", irvineMessage);
     expect(details(update)).toMatchObject({ error: "search_unavailable" });
     expect(details(update).instruction).toMatch(/temporarily unavailable/);
+    // Said kindly, with a next step, like every other "can't".
+    expect(details(update).instruction).toMatch(/Sorry/);
+    expect(details(update).instruction).toMatch(/meanwhile/i);
     expect(JSON.stringify(update)).not.toContain("ECONNREFUSED");
     const page = await tools.show_listings.execute("t2", { page: 1 });
     expect(details(page)).toMatchObject({ error: "search_unavailable" });

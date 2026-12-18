@@ -80,8 +80,8 @@ type Expect = {
   forbid?: string[];
   /** The last mls_knowledge call's outcome, a piece that must be among those it returned, and the columns it found undefined. */
   knowledge?: { outcome?: KnowledgeResult["outcome"]; anyPiece?: string[]; undefinedFields?: string[] };
-  /** The reply ends with a "(Source: …)" line. */
-  source?: boolean;
+  /** The reply has no "(Source: …)" line: clients don't need one (Week 10). */
+  noSource?: boolean;
   /** Every one of these tools must be called this turn ("a|b" = either). */
   tools?: string[];
   /** Case-insensitive patterns that must appear in the reply in this order ("In short" lines skipped). */
@@ -212,7 +212,7 @@ function judge(calls: Call[], expect: Expect, reply: string, sources: unknown[],
       if (expect.knowledge.undefinedFields && undefinedFields.join() !== expect.knowledge.undefinedFields.join()) problems.push(`undefined fields ${undefinedFields.join(", ") || "none"}`);
     }
   }
-  if (expect.source && !/\(?\s*\**Sources?:/i.test(reply)) problems.push("no source line");
+  if (expect.noSource && /\(?\s*\**Sources?:/i.test(reply)) problems.push("reply has a source line");
   if (mustBeGrounded || expect.declines) {
     const made = ungrounded(expect.declines ? reply : mustBeGrounded, sources);
     if (made.length) problems.push(`numbers not in any tool result: ${made.join(", ")}`);
