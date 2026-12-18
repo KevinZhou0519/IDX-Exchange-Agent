@@ -21,7 +21,8 @@
     "knowledge": "node scripts/build-knowledge.ts",
     "embed:knowledge": "node scripts/embed-knowledge.ts",
     "eval:knowledge": "caffeinate -i node scripts/eval-conversation.ts --fixture knowledge-conversations.json",
-    "eval:coordinator": "caffeinate -i node scripts/eval-conversation.ts --fixture orchestration-conversations.json"
+    "eval:coordinator": "caffeinate -i node scripts/eval-conversation.ts --fixture orchestration-conversations.json",
+    "eval:email": "caffeinate -i node scripts/eval-conversation.ts --fixture email-conversations.json"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

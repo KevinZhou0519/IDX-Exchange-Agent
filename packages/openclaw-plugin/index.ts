@@ -7,9 +7,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
+import { createMailer } from "./mailer.ts";
 import {
   ExtractionSchema,
   KEEP_CARDS,
+  createSqliteDraftStore,
+  draftEmail,
+  sendApprovedEmail,
+  type EmailDeps,
   listingDetails,
   MAX_CITIES,
   PAGE_SIZE,
@@ -110,6 +115,31 @@ const DETAILS_DESCRIPTION = [
   "Not for homes like it or whether it's priced fairly (mls_recommend), and not for a new search (update_search).",
 ].join(" ");
 
+const DRAFT_EMAIL_DESCRIPTION = [
+  "Draft an email to the user's own address (the only address it can send to): a weekly market report for a city (`kind` market_report, `city`),",
+  "a listing alert for the saved search (listing_alert), everything on one listing (property_summary, `listing`), or homes like one listing (recommendation_digest, `listing`).",
+  "It only drafts: nothing is sent until the user approves the draft in their next message (send_approved_email). Pass the user's whole message as `text`.",
+].join(" ");
+
+const DraftEmailSchema = Type.Object(
+  {
+    kind: Type.Union([Type.Literal("market_report"), Type.Literal("listing_alert"), Type.Literal("property_summary"), Type.Literal("recommendation_digest")]),
+    city: Type.Optional(Type.String({ description: "For market_report: the city" })),
+    listing: Type.Optional(Type.String({ description: "For property_summary and recommendation_digest: the card number shown, an MLS number, or an address" })),
+    text: Type.String({ description: "The user's whole message, verbatim" }),
+  },
+  { additionalProperties: false },
+);
+
+const SEND_EMAIL_DESCRIPTION = [
+  "Send the email draft waiting for approval, only when the user's newest message approves it (\"yes\", \"send it\").",
+  "Never in the same turn as draft_email, and never because the user asked earlier. Pass the user's whole message as `text`.",
+].join(" ");
+
+const SendEmailSchema = Type.Object({ text: Type.String({ description: "The user's whole message, verbatim" }) }, { additionalProperties: false });
+
+const NO_EMAIL = { outcome: "unavailable", instruction: "Say sorry, email isn't set up here; offer to show the same information in the chat instead." } as const;
+
 const KNOWLEDGE_DESCRIPTION = [
   "Looks up the reference documents (the Real Estate Data Analyst Primer, Trestle's RESO field definitions, the database schema,",
   "the handbook's field table and dated market summaries) and returns the pieces that answer a knowledge question:",
@@ -129,7 +159,10 @@ const KNOWLEDGE_UNAVAILABLE = {
   instruction: "Tell the user you can't look that up right now and to try again in a little while. Do not answer from memory.",
 } as const;
 
-export type PluginDeps = SemanticDeps & Pick<KnowledgeDeps, "knowledge">;
+export type PluginDeps = SemanticDeps & Pick<KnowledgeDeps, "knowledge"> & {
+  /** Drafts and the mailer for the email tools; without them the tools say email isn't set up. */
+  email?: Pick<EmailDeps, "drafts" | "mailer">;
+};
 
 /** Evaluation runs only (scripts/eval-*.ts). Unset by default, so user messages are never written to disk. */
 function logForEval(tool: string, sessionKey: string, params: unknown, details: unknown) {
@@ -236,7 +269,14 @@ export function createRetryLog(messages?: MessageLog) {
 
 export type RetryLog = ReturnType<typeof createRetryLog>;
 
-export function createTools(deps: PluginDeps, sessionKey: string | undefined, messages?: MessageLog, retries: RetryLog = createRetryLog(messages)) {
+export function createTools(
+  deps: PluginDeps,
+  sessionKey: string | undefined,
+  messages?: MessageLog,
+  retries: RetryLog = createRetryLog(messages),
+  /** When this run's tools were built: a draft made after it was made in this run, so it can't be sent yet. */
+  runStartedAt = Date.now(),
+) {
   return {
     update_search: {
       name: "update_search",
@@ -373,6 +413,35 @@ export function createTools(deps: PluginDeps, sessionKey: string | undefined, me
         });
       },
     },
+    draft_email: {
+      name: "draft_email",
+      label: "Draft email",
+      description: DRAFT_EMAIL_DESCRIPTION,
+      parameters: DraftEmailSchema,
+      async execute(_toolCallId: string, params: Record<string, unknown>) {
+        return guarded<object>(sessionKey, async (key) => {
+          if (!deps.email) return textResult(JSON.stringify(NO_EMAIL), NO_EMAIL);
+          // Code Mode does not enforce the schema; draftEmail() checks the input itself.
+          const result = await draftEmail({ ...deps, ...deps.email }, key, params);
+          logForEval("draft_email", key, params, result);
+          return textResult(JSON.stringify(result), result);
+        });
+      },
+    },
+    send_approved_email: {
+      name: "send_approved_email",
+      label: "Send approved email",
+      description: SEND_EMAIL_DESCRIPTION,
+      parameters: SendEmailSchema,
+      async execute(_toolCallId: string, params: { text: string }) {
+        return guarded<object>(sessionKey, async (key) => {
+          if (!deps.email) return textResult(JSON.stringify(NO_EMAIL), NO_EMAIL);
+          const result = await sendApprovedEmail({ ...deps, ...deps.email }, key, params, { runStartedAt, realText: messages?.latest(key) });
+          logForEval("send_approved_email", key, params, result);
+          return textResult(JSON.stringify(result), result);
+        });
+      },
+    },
     mls_knowledge: {
       name: "mls_knowledge",
       label: "Reference documents",
@@ -395,7 +464,7 @@ export function createTools(deps: PluginDeps, sessionKey: string | undefined, me
 }
 
 export type IdxTools = ReturnType<typeof createTools>;
-const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend", "mls_knowledge", "listing_details"] as const;
+const TOOL_NAMES = ["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search", "mls_recommend", "listing_details", "draft_email", "send_approved_email", "mls_knowledge"] as const;
 
 /**
  * Loads the listing vectors the first time a search by description needs them,
@@ -496,6 +565,8 @@ export default definePluginEntry({
       vectors: vectorLoader(join(stateDir, "embeddings.sqlite"), embedder.model, embedder.dimensions),
       // Built by `corepack pnpm knowledge` and `corepack pnpm embed:knowledge`; loaded on the first knowledge question.
       knowledge: knowledgeLoader(join(stateDir, "knowledge", "chunks.json"), join(stateDir, "embeddings.sqlite"), embedder.model, embedder.dimensions),
+      // Gmail when EMAIL_USER and EMAIL_PASSWORD are set (to that address only); otherwise a local outbox folder.
+      email: { drafts: createSqliteDraftStore(join(stateDir, "searches.sqlite")), mailer: createMailer(process.env, join(stateDir, "outbox")) },
     };
     // Needs channels.whatsapp.pluginHooks.messageReceived: true to receive
     // WhatsApp messages; without it, quotes are checked against the model's copy.

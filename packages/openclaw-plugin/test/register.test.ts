@@ -82,8 +82,17 @@ describe("plugin manifest and skills", () => {
     expect(description).toMatch(/In short/);
     expect(description).toMatch(/order the user asked/i);
     expect(description).toMatch(/weather/i);
-    expect(description).toMatch(/email.*not available yet/i);
+    expect(description).toMatch(/draft_email/);
+    expect(description).toMatch(/approve/i);
     expect(description).toMatch(/never.*memory/i);
+  });
+
+  it("ships the email skill: draft first, send only after a yes in a later message, own address only", () => {
+    const skill = read("../skills/email/SKILL.md");
+    expect(skill).toMatch(/^name: email$/m);
+    expect(skill).toContain("Send it?");
+    expect(skill).toMatch(/Never call `send_approved_email` in the same turn/);
+    expect(skill).toMatch(/own address/);
   });
 
   it("the coordinator routes each kind of question to its tool", () => {
