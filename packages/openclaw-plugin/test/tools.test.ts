@@ -9,8 +9,8 @@ const details = (result: { details: unknown }) => result.details as Record<strin
 const irvineMessage = { text: "homes in Irvine", attempt: 1, cities: [{ value: "Irvine", evidence: "Irvine" }] };
 
 describe("conversational search tools", () => {
-  it("names the four tools", () => {
-    expect(Object.keys(createTools(fakeDeps(3), "chat-a"))).toEqual(["update_search", "show_listings", "show_sold_comps", "market_report"]);
+  it("names the five tools", () => {
+    expect(Object.keys(createTools(fakeDeps(3), "chat-a"))).toEqual(["update_search", "show_listings", "show_sold_comps", "market_report", "mls_semantic_search"]);
     expect(createTools(fakeDeps(3), "chat-a").update_search.name).toBe("update_search");
   });
 
@@ -96,14 +96,36 @@ describe("per-result instruction", () => {
   });
 });
 
+describe("sensitive parts of a filter search", () => {
+  it("searches on the rest and tells the model to decline the sensitive part first", async () => {
+    const result = await createTools(fakeDeps(30), "chat-a").update_search.execute("t1", {
+      ...irvineMessage,
+      text: "a home in Irvine in an area with lots of Christian families",
+    });
+    expect(details(result)).toMatchObject({ outcome: "ok", declinedPart: "religion" });
+    expect(details(result).instruction).toMatch(/^First decline that part in one sentence: "I can't help with searches based on religion/);
+    expect(JSON.parse(result.content[0].text).declinedPart).toBe("religion");
+  });
+
+  it("adds nothing for an ordinary message", async () => {
+    const result = await createTools(fakeDeps(30), "chat-a").update_search.execute("t1", irvineMessage);
+    expect(details(result).declinedPart).toBeUndefined();
+  });
+});
+
 describe("paging instructions", () => {
   it("says when the last page has been shown", async () => {
     const deps = fakeDeps(7);
     await createTools(deps, "chat-a").update_search.execute("t1", irvineMessage);
     const last = await createTools(deps, "chat-a").show_listings.execute("t2", { page: 2 });
     expect(details(last).instruction).toMatch(/All 7 results have now been shown/);
-    const middle = await createTools(fakeDeps(12), "chat-b").show_listings.execute("t3", { page: 1 });
-    expect(details(middle).instruction).toBeUndefined();
+  });
+
+  it("tells the model to stop after one page when there are more", async () => {
+    const deps = fakeDeps(12);
+    await createTools(deps, "chat-b").update_search.execute("t1", irvineMessage);
+    const middle = await createTools(deps, "chat-b").show_listings.execute("t3", { page: 1 });
+    expect(details(middle).instruction).toMatch(/one page.*only when the user asks for more again/i);
   });
 });
 

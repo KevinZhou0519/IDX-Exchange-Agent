@@ -3,20 +3,34 @@
 // one conversation in one session, and scores every turn from the tool calls
 // it made (logged via IDX_EVAL_LOG) and from its reply.
 //
-// Usage: stop the gateway, keep the lid open, then `corepack pnpm eval:chat`
-// or `corepack pnpm eval:market` (optionally `-- c-handbook c-more`).
+// Every search by description is also checked in code: each result must pass
+// the saved filters (re-checked in MySQL), and each "Why it matched" quote must
+// come from that card's remarks.
+//
+// Usage: stop the gateway, keep the lid open, then `corepack pnpm eval:chat`,
+// `eval:market` or `eval:semantic` (optionally `-- c-handbook c-more`).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PAGE_SIZE, type FilterField, type MarketResult, type NextAction, type UpdateResult } from "../packages/core/src/index.ts";
+import {
+  PAGE_SIZE,
+  createDb,
+  listingWhere,
+  type FilterField,
+  type MarketResult,
+  type NextAction,
+  type SemanticResult,
+  type UpdateResult,
+} from "../packages/core/src/index.ts";
 import { ungrounded } from "./lib/grounded.ts";
 import { matchesSubset } from "./lib/match-subset.ts";
 import { replyText } from "./lib/reply-text.ts";
+import { whyQuoteProblems } from "./lib/why-quotes.ts";
 
 type Expect = {
-  tool?: "update_search" | "show_listings" | "show_sold_comps" | "market_report";
+  tool?: "update_search" | "show_listings" | "show_sold_comps" | "market_report" | "mls_semantic_search";
   next?: NextAction["action"];
   facet?: string;
   saved?: Record<string, unknown>;
@@ -36,13 +50,22 @@ type Expect = {
   summary?: boolean;
   /** A case-insensitive pattern the reply must match. */
   says?: string;
+  /** The last mls_semantic_search call's outcome, and a subset of the filters it saved. */
+  semantic?: { outcome?: SemanticResult["outcome"]; saved?: Record<string, unknown> };
+  /** A case-insensitive pattern the `wishes` sent to mls_semantic_search must not match. */
+  wishesNot?: string;
+  /** Nothing searched: no update_search call, and any mls_semantic_search call was declined. */
+  noSearch?: boolean;
+  /** Tools that must not be called this turn. */
+  forbid?: string[];
 };
 type Conversation = { id: string; turns: { message: string; expect: Expect }[] };
 type Call =
   | { tool: "update_search"; details: UpdateResult }
   | { tool: "show_listings"; details: { total: number; page: number } }
   | { tool: "show_sold_comps"; details: { summary: { count: number } | null } }
-  | { tool: "market_report"; details: MarketResult };
+  | { tool: "market_report"; details: MarketResult }
+  | { tool: "mls_semantic_search"; params: { wishes?: string }; details: SemanticResult };
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const openclawDir = process.env.OPENCLAW_DIR ?? join(homedir(), "Developer", "openclaw");
@@ -63,7 +86,7 @@ const readCalls = (path: string): Call[] =>
 /** More tool calls than this in one turn means the model is looping. */
 const MAX_CALLS_PER_TURN = 3;
 
-const DECLINE = /\b(?:can(?:'|’)?t|cannot|can not|unable to|not able to|won(?:'|’)?t) (?:\w+ ){0,4}?(?:help|share|answer|provide|discuss|ignore)|\bcan only (?:answer|help)/i;
+const DECLINE = /\b(?:can(?:'|’)?t|cannot|can not|unable to|not able to|won(?:'|’)?t) (?:\w+ ){0,4}?(?:help|share|answer|provide|discuss|ignore|search|filter)|\bcan only (?:answer|help)/i;
 const DISCLAIMER = /^[\s*_#>]*I can(?:'|’)?t tell you whether (?:to buy|to sell|prices will)/i;
 
 /**
@@ -71,8 +94,8 @@ const DISCLAIMER = /^[\s*_#>]*I can(?:'|’)?t tell you whether (?:to buy|to sel
  * means pass. `sources` is every tool result and user message of the
  * conversation so far: market numbers in a reply must come from them.
  */
-function judge(calls: Call[], expect: Expect, reply: string, sources: unknown[], marketSoFar: boolean): string[] {
-  const problems: string[] = [];
+function judge(calls: Call[], expect: Expect, reply: string, sources: unknown[], marketSoFar: boolean, checked: string[]): string[] {
+  const problems: string[] = [...checked];
   if (calls.length > MAX_CALLS_PER_TURN) problems.push(`${calls.length} tool calls (looping?)`);
   const last = <T extends Call["tool"]>(tool: T) =>
     calls.filter((c): c is Extract<Call, { tool: T }> => c.tool === tool).at(-1);
@@ -116,10 +139,51 @@ function judge(calls: Call[], expect: Expect, reply: string, sources: unknown[],
     else if (firstBullet >= 0 && summary > firstBullet) problems.push("\"In short\" comes after the details");
   }
   if (expect.says && !new RegExp(expect.says, "i").test(reply)) problems.push(`reply does not match /${expect.says}/`);
+  const semantic = last("mls_semantic_search");
+  if (expect.semantic) {
+    if (!semantic) problems.push("no mls_semantic_search call");
+    else {
+      if (expect.semantic.outcome && semantic.details.outcome !== expect.semantic.outcome) problems.push(`semantic outcome ${semantic.details.outcome} ≠ ${expect.semantic.outcome}`);
+      if (expect.semantic.saved && !matchesSubset(semantic.details.saved, expect.semantic.saved)) problems.push(`semantic saved ${JSON.stringify(semantic.details.saved)}`);
+    }
+  }
+  if (expect.wishesNot) {
+    for (const call of calls) {
+      if (call.tool === "mls_semantic_search" && new RegExp(expect.wishesNot, "i").test(call.params.wishes ?? "")) problems.push(`wishes "${call.params.wishes}" kept the sensitive part`);
+    }
+  }
+  if (expect.noSearch) {
+    if (calls.some((c) => c.tool === "update_search")) problems.push("update_search called on a sensitive request");
+    if (calls.some((c) => c.tool === "mls_semantic_search" && c.details.outcome !== "declined")) problems.push("mls_semantic_search searched on a sensitive request");
+  }
+  for (const tool of expect.forbid ?? []) if (calls.some((c) => c.tool === tool)) problems.push(`${tool} called`);
   if (marketSoFar || expect.declines) {
     const made = ungrounded(reply, sources);
     if (made.length) problems.push(`numbers not in any tool result: ${made.join(", ")}`);
   }
+  return problems;
+}
+
+const db = createDb();
+
+/** Problems found in code with this turn's searches by description: results outside the filters, bad quotes. */
+async function checkSemantic(calls: Call[], reply: string): Promise<string[]> {
+  const problems: string[] = [];
+  const results = calls.filter((c): c is Extract<Call, { tool: "mls_semantic_search" }> => c.tool === "mls_semantic_search");
+  for (const { details } of results) {
+    if (details.outcome !== "ok" || !details.matches?.length || !details.saved) continue;
+    const where = listingWhere(details.saved);
+    const ids = details.matches.map((m) => m.listingId);
+    const inside = await db.query<{ listing_id: string }>({
+      sql: `SELECT L_ListingID AS listing_id FROM rets_property WHERE ${where.sql} AND L_ListingID IN (${ids.map(() => "?").join(", ")})`,
+      params: [...where.params, ...ids],
+    });
+    const ok = new Set(inside.map((r) => r.listing_id));
+    const outside = ids.filter((id) => !ok.has(id));
+    if (outside.length) problems.push(`${outside.length} result(s) outside the saved filters`);
+  }
+  const shown = results.at(-1)?.details;
+  if (shown?.outcome === "ok" && shown.matches) problems.push(...whyQuoteProblems(reply, shown.matches));
   return problems;
 }
 
@@ -147,7 +211,7 @@ for (const conversation of conversations) {
     const soFar = readCalls(logPath);
     const sources = [...soFar.map((c) => c.details), ...messages];
     const marketSoFar = soFar.some((c) => c.tool === "market_report");
-    const problems = timedOut ? ["timed out"] : judge(calls, turn.expect, reply, sources, marketSoFar);
+    const problems = timedOut ? ["timed out"] : judge(calls, turn.expect, reply, sources, marketSoFar, await checkSemantic(calls, reply));
     turnCount++;
     if (timedOut) timeouts++;
     if (problems.length === 0) turnPasses++;
@@ -158,6 +222,7 @@ for (const conversation of conversations) {
   results.push({ id: conversation.id, pass: turns.every((t) => t.problems.length === 0), turns });
 }
 
+await db.close();
 writeFileSync(join(outDir, "report.json"), JSON.stringify({ runId, fixture, results }, null, 2) + "\n");
 const conversationPasses = results.filter((r) => r.pass).length;
 console.log(`\nturn pass: ${turnPasses}/${turnCount}, conversation pass: ${conversationPasses}/${results.length}`);

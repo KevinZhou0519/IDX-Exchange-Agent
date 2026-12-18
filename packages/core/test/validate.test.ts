@@ -56,6 +56,13 @@ describe("checkEvidence supports the value", () => {
     expect(checkEvidence("homes under a million", "under a million", 100_000, "amount")).toBe("value_mismatch");
   });
 
+  it("reads 'no HOA' as an amount of 0, and only 0", () => {
+    expect(checkEvidence("Long Beach, no HOA please", "no HOA", 0, "amount")).toBe("ok");
+    expect(checkEvidence("a house without HOA fees", "without HOA fees", 0, "amount")).toBe("ok");
+    expect(checkEvidence("Long Beach, no HOA please", "no HOA", 300, "amount")).toBe("value_mismatch");
+    expect(checkEvidence("HOA fees are fine", "HOA fees", 0, "amount")).toBe("value_mismatch");
+  });
+
   it("checks negation for yes/no features", () => {
     expect(checkEvidence("condo with no pool", "no pool", true, "feature")).toBe("value_mismatch");
     expect(checkEvidence("condo with no pool", "no pool", false, "feature")).toBe("ok");

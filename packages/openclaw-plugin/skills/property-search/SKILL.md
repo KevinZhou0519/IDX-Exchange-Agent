@@ -1,6 +1,6 @@
 ---
 name: property-search
-description: Use when the user wants to find, search, browse or shop for homes, houses, condos, townhomes or listings for sale in California, refines a search (budget, type, bedrooms, pool, HOA, "more", "start over"), or asks what similar homes sold for.
+description: Use when the user wants to find, search, browse or shop for homes, houses, condos, townhomes or listings for sale in California, refines a search (budget, type, bedrooms, pool, HOA, "more", "start over"), or asks what similar homes sold for. When they describe the home's style or feel ("charming craftsman", "room to work from home"), use the semantic-search skill (mls_semantic_search) instead.
 ---
 
 # Property search
@@ -36,7 +36,7 @@ Call `update_search` with `attempt: 1`:
 | `minBeds` | Whole number | "3br" → `3`; "studio" → `0` |
 | `minBaths` | Steps of 0.5 | "2 and a half" or "2½" → `2.5`; "3/2" (beds/baths) → `2` |
 | `minSqft` | Whole number | "1,800 sq ft" → `1800` |
-| `maxHoa` | Whole dollars per month | "HOA under $500" → `500` |
+| `maxHoa` | Whole dollars per month | "HOA under $500" → `500`; "no HOA" → `0` |
 | `pool` / `view` | `true` / `false` | "no pool" → `false` |
 
 - The tool corrects city typos against the data, so keep the user's spelling.
@@ -46,8 +46,12 @@ Call `update_search` with `attempt: 1`:
   both `minPrice` and `maxPrice`. Monthly rent is not a sale price.
 - `pool` / `view`: `priority: "must"` for "with a pool", `"nice"` for "ideally a
   pool" or "would like a view".
-- "Not a condo" goes in `excludeTypes`. Wishes no field covers ("near good
-  schools", "quiet street") go in `wishes`.
+- "Not a condo" goes in `excludeTypes`.
+- If the message describes the home's style, feel or features that no field
+  covers ("charming craftsman", "big yard for a garden", "quiet cul-de-sac"),
+  call `mls_semantic_search` instead (semantic-search skill): the same fields,
+  plus those words in `wishes`. Plain filter words ("with a pool", "with a
+  view", "no HOA") stay with `update_search`.
 
 Use exactly these field names (include only what this message mentions):
 
@@ -107,14 +111,18 @@ user you could not process it and ask them to rephrase.
   question about `facet`, listing the `options` with their numbers, e.g. "208
   homes left: Condominium (163), Townhouse (26), SingleFamilyResidence (12).
   Which type?" Use plain words for type names (single-family home, condo).
-  For `price`, say what share of homes are under each price point.
+  For `price`, each option's number is how many homes are at or under that
+  price. Every number you need is in `options`: never page through listings
+  to count them.
 - **`relax`**: nothing matches. Offer each item in `suggestions` with its
   number, e.g. "Without the price limit there are 14." If `suggestions` is
   empty, say nothing is listed for that search and ask what to change.
 
 ## 4. More results and sold homes
 
-- "More", "next", "show more" → always `show_listings` with the next page
+- "More" after a search by description (`mls_semantic_search`): do not call
+  `show_listings`; follow the semantic-search skill.
+- Otherwise "More", "next", "show more" → always `show_listings` with the next page
   number (page 2 after the first results, then 3…), even when you think every
   result was shown: the tool says when there are no more. Send its text as
   returned, and do not call any other tool for "more".
