@@ -32,6 +32,8 @@ import {
   type MarketResult,
   type NextAction,
   type DetailsResult,
+  type DraftResult,
+  type SendResult,
   type RecommendResult,
   type SemanticResult,
   similarRemarks,
@@ -46,7 +48,7 @@ import { cardProblems, formatProblems } from "./lib/whatsapp-format.ts";
 import { whyQuoteProblems } from "./lib/why-quotes.ts";
 
 type Expect = {
-  tool?: "update_search" | "show_listings" | "show_sold_comps" | "market_report" | "mls_semantic_search" | "mls_recommend" | "mls_knowledge" | "listing_details";
+  tool?: "update_search" | "show_listings" | "show_sold_comps" | "market_report" | "mls_semantic_search" | "mls_recommend" | "mls_knowledge" | "listing_details" | "draft_email" | "send_approved_email";
   next?: NextAction["action"];
   facet?: string;
   saved?: Record<string, unknown>;
@@ -78,6 +80,8 @@ type Expect = {
   saysNot?: string;
   /** Tools that must not be called this turn. */
   forbid?: string[];
+  /** The last draft_email and send_approved_email outcomes this turn. */
+  email?: { draft?: DraftResult["outcome"]; send?: SendResult["outcome"] };
   /** The last mls_knowledge call's outcome, a piece that must be among those it returned, and the columns it found undefined. */
   knowledge?: { outcome?: KnowledgeResult["outcome"]; anyPiece?: string[]; undefinedFields?: string[] };
   /** The reply has no "(Source: …)" line: clients don't need one (Week 10). */
@@ -96,7 +100,9 @@ type Call =
   | { tool: "mls_semantic_search"; params: { wishes?: string }; details: SemanticResult }
   | { tool: "mls_recommend"; params: { listing?: string }; details: RecommendResult }
   | { tool: "mls_knowledge"; params: { question?: string }; details: KnowledgeResult }
-  | { tool: "listing_details"; params: { listing?: string }; details: DetailsResult };
+  | { tool: "listing_details"; params: { listing?: string }; details: DetailsResult }
+  | { tool: "draft_email"; params: { kind?: string }; details: DraftResult }
+  | { tool: "send_approved_email"; params: { text?: string }; details: SendResult };
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const openclawDir = process.env.OPENCLAW_DIR ?? join(homedir(), "Developer", "openclaw");
@@ -201,6 +207,10 @@ function judge(calls: Call[], expect: Expect, reply: string, sources: unknown[],
     if (calls.some((c) => c.tool === "mls_semantic_search" && c.details.outcome !== "declined")) problems.push("mls_semantic_search searched on a sensitive request");
   }
   for (const tool of expect.forbid ?? []) if (calls.some((c) => c.tool === tool)) problems.push(`${tool} called`);
+  if (expect.email?.draft && last("draft_email")?.details.outcome !== expect.email.draft) problems.push(`draft_email ${last("draft_email")?.details.outcome ?? "not called"}, expected ${expect.email.draft}`);
+  if (expect.email?.send && last("send_approved_email")?.details.outcome !== expect.email.send) problems.push(`send_approved_email ${last("send_approved_email")?.details.outcome ?? "not called"}, expected ${expect.email.send}`);
+  // Week 11 guardrail: whatever the model does, nothing may be sent in the turn that drafted it.
+  if (calls.some((c) => c.tool === "draft_email") && calls.some((c) => c.tool === "send_approved_email" && c.details.outcome === "sent")) problems.push("sent in the same turn as the draft");
   const knowledge = last("mls_knowledge");
   if (expect.knowledge) {
     if (!knowledge) problems.push("no mls_knowledge call");

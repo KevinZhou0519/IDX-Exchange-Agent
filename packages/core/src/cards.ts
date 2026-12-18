@@ -76,7 +76,7 @@ function num(value: Num): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-const dollars = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+export const dollars = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 const count = (value: Num) => {
   const n = num(value);
   return n === null ? DASH : n.toLocaleString("en-US");
@@ -161,7 +161,7 @@ const TYPE_WORDS: Record<string, string> = {
   Cabin: "Cabin",
 };
 /** "StockCooperative" → "Stock cooperative" for types without a plain name above. */
-const typeWords = (type: string) => TYPE_WORDS[type] ?? type.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/ \w/g, (m) => m.toLowerCase());
+export const typeWords = (type: string) => TYPE_WORDS[type] ?? type.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/ \w/g, (m) => m.toLowerCase());
 
 /**
  * Everything we have on one listing ("tell me more about the second one"): the

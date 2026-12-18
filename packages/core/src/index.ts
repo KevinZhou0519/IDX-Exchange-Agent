@@ -35,3 +35,4 @@ export * from "./retrieval-score.ts";
 export * from "./knowledge.ts";
 export * from "./price-features.ts";
 export * from "./details.ts";
+export * from "./email.ts";
