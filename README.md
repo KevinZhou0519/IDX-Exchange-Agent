@@ -21,7 +21,55 @@ WhatsApp; the agent answers from California MLS data: active listings
 | 9 | Multi-agent orchestration (coordinator) | Done |
 | 10 | WhatsApp communication layer | Done |
 | 11 | Email agents with approval guardrails | Done |
-| 12 | Capstone demo | Next |
+| 12 | Capstone demo | Ready |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  user([User on WhatsApp]) <--> gw[OpenClaw gateway<br/>WhatsApp channel, allowlist,<br/>sessions, 👀 reaction]
+  gw <--> agent[Main agent: Gemini<br/>coordinator skill<br/>picks tools per message]
+
+  subgraph plugin[idx-agent plugin: 10 tools + 7 skills]
+    direction TB
+    search[update_search<br/>show_listings<br/>show_sold_comps]
+    market[market_report]
+    semantic[mls_semantic_search]
+    rec[mls_recommend<br/>+ price check]
+    details[listing_details]
+    know[mls_knowledge]
+    email[draft_email<br/>send_approved_email]
+  end
+
+  agent --> search & market & semantic & rec & details & know & email
+
+  subgraph data[Local data]
+    direction TB
+    mysql[(MySQL idx_exchange<br/>rets_property: for sale<br/>california_sold: sold)]
+    state[(SQLite: saved searches,<br/>shown cards, listing and<br/>document vectors)]
+    docs[(Reference pieces:<br/>Primer, Trestle fields,<br/>schema, market summaries)]
+  end
+
+  search --> mysql
+  market --> mysql
+  semantic --> mysql
+  semantic --> state
+  rec --> mysql
+  rec --> state
+  details --> mysql
+  know --> docs
+  know --> state
+  search --> state
+  email --> mysql
+
+  semantic -. embeds the wish .-> gemini[[Gemini embeddings API]]
+  know -. embeds the question .-> gemini
+  email -- only after the user's yes,<br/>only to the owner --> gmail[[Gmail SMTP<br/>or local outbox]]
+```
+
+One main agent (Gemini) picks the tools each message needs; the tools do every
+lookup and calculation in code against read-only MySQL, and the model only words
+the answer from what they return.
 
 ## How it works (short version)
 
