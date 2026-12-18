@@ -146,7 +146,7 @@ export function marketReportEmail(report: MarketReport): { subject: string; body
   const o = report.overall;
   const lines = [
     `Weekly market report: ${report.city}`,
-    `Closed sales from ${shortDate(report.window.first)} to ${shortDate(report.window.last)}: ${o.sales}`,
+    `Closed sales from ${shortDate(report.window.first)} to ${shortDate(report.window.last)}: ${o.sales.toLocaleString("en-US")}`,
     "",
     "At a glance",
     o.medianPrice !== null ? `• Median sale price: ${dollars(o.medianPrice)}` : "",
@@ -184,7 +184,9 @@ export function marketReportEmail(report: MarketReport): { subject: string; body
       `${s.activeListings} homes are for sale now. At the current pace of about ${s.salesPerMonth} sales a month, it would take about ${s.monthsOfSupply} months to sell them all.`,
     );
   }
-  if (report.notes.length) lines.push("", ...report.notes);
+  // Some notes tell the model how to word an answer; an email to a person keeps only the facts.
+  const notes = report.notes.filter((n) => !/\b(describe|say|tell|mention|don't|do not)\b/i.test(n));
+  if (notes.length) lines.push("", ...notes);
   lines.push("", "This is market data, not financial advice. Numbers come from closed sales in the IDX Exchange sold-homes data.");
   return {
     subject: `Weekly market report: ${report.city} (sales through ${shortDate(report.window.last)})`,

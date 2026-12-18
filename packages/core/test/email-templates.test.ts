@@ -15,7 +15,7 @@ const stats = (sales: number, price: number) => ({
 const report: MarketReport = {
   city: "Sampleton",
   window: { first: "2026-03-18", last: "2026-09-17" },
-  overall: stats(420, 1_250_000),
+  overall: stats(1420, 1_250_000),
   byType: [
     { type: "SingleFamilyResidence", supply: { activeListings: 200, salesPerMonth: 50, monthsOfSupply: 4 }, ...stats(300, 1_500_000) },
     { type: "Condominium", supply: { activeListings: 100, salesPerMonth: 20, monthsOfSupply: 5 }, ...stats(120, 800_000) },
@@ -33,14 +33,14 @@ const report: MarketReport = {
     daysOnMarket: { from: 20, to: 22, pct: 10, direction: "up" },
   },
   supply: { activeListings: 300, salesPerMonth: 70, monthsOfSupply: 4.3 },
-  notes: ["September is still in progress."],
+  notes: ["September is still in progress.", "Monthly medians swing with the mix; describe the trend from the first to the last full month, not month by month."],
 };
 
 describe("marketReportEmail", () => {
   it("fills the weekly report template from the report's own numbers", () => {
     const { subject, body } = marketReportEmail(report);
     expect(subject).toBe("Weekly market report: Sampleton (sales through Sep 17, 2026)");
-    expect(body).toContain("Closed sales from Mar 18, 2026 to Sep 17, 2026: 420");
+    expect(body).toContain("Closed sales from Mar 18, 2026 to Sep 17, 2026: 1,420");
     expect(body).toContain("• Median sale price: $1,250,000");
     expect(body).toContain("• Median price per sq ft: $820");
     expect(body).toContain("• Typical days on market: 24");
@@ -51,6 +51,8 @@ describe("marketReportEmail", () => {
     expect(body).toContain("• Single family: 300 sales, median $1,500,000, 200 for sale now");
     expect(body).toContain("300 homes are for sale now. At the current pace of about 70 sales a month, it would take about 4.3 months to sell them all.");
     expect(body).toContain("September is still in progress.");
+    // Notes written as instructions to the model stay out of an email to a person.
+    expect(body).not.toMatch(/describe the trend/);
     expect(body).toMatch(/market data, not financial advice/i);
     // Plain text for email.
     expect(body).not.toMatch(/\*\*|`| /);
